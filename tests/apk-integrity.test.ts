@@ -163,5 +163,5 @@ describe.skipIf(!fs.existsSync(ROOT_APK))(
       signatureBytes
     );
     expect(signatureValid).toBe(true);
-  }
-);
+  });
+});
