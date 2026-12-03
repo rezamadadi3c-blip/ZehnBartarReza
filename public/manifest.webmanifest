@@ -1,0 +1,19 @@
+{
+  "name": "ذهن برتر | پلتفرم جامع تقویت مغز و تمرکز",
+  "short_name": "ذهن برتر",
+  "description": "پلتفرم جامع تقویت حافظه، تمرکز عمیق، جعبه لیتنر، تندخوانی و توسعه فردی",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "fa-IR",
+  "background_color": "#090d16",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

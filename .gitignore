@@ -1,0 +1,11 @@
+node_modules/
+dist/
+data/*.db
+data/*.db-shm
+data/*.db-wal
+.env
+.DS_Store
+*.log
+ZehnBartar-Android.apk
+public/downloads/
+Unselected files/
