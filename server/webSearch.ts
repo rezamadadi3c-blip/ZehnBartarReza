@@ -1,6 +1,9 @@
 import type {
   AgentSystemState,
   RezaPersonalAiConfig,
+  ServerProviderStatus,
+  SiteComparisonResult,
+  SiteInspectionItem,
   TorProxyStatus,
   WebSearchCitation,
   WebSearchMode,
@@ -22,6 +25,26 @@ export interface WebSearchTestOverrides {
   torTargetSearchUrl?: string;
 }
 
+export function getServerProviderStatus(): ServerProviderStatus {
+  return {
+    cloudflareWorkersAi: false,
+    openaiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
+    anthropicConfigured: Boolean(process.env.ANTHROPIC_API_KEY?.trim()),
+    geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
+    googleCseConfigured: Boolean(
+      process.env.GOOGLE_CSE_API_KEY?.trim() &&
+        process.env.GOOGLE_CSE_CX?.trim()
+    ),
+    tabdealApiConfigured: Boolean(
+      process.env.TABDEAL_API_KEY?.trim() &&
+        process.env.TABDEAL_API_SECRET?.trim()
+    ),
+    googleDriveBackupConfigured: Boolean(
+      process.env.GOOGLE_DRIVE_ACCESS_TOKEN?.trim()
+    ),
+  };
+}
+
 function stripHtmlTags(raw: string): string {
   return raw
     .replace(/<script[\s\S]*?<\/script>/gi, ' ')
@@ -38,7 +61,7 @@ function stripHtmlTags(raw: string): string {
 
 async function fetchJsonWithTimeout<T>(
   url: string,
-  timeoutMs = 2500
+  timeoutMs = 2800
 ): Promise<T | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -47,7 +70,7 @@ async function fetchJsonWithTimeout<T>(
       signal: controller.signal,
       headers: {
         Accept: 'application/json',
-        'User-Agent': 'ZehnBartarReza/3.0',
+        'User-Agent': 'ZehnBartarReza/4.0',
       },
     });
     if (!res.ok) return null;
@@ -57,6 +80,110 @@ async function fetchJsonWithTimeout<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+export async function inspectAndCompareSites(
+  urls: string[],
+  agentState: AgentSystemState
+): Promise<SiteComparisonResult> {
+  assertNotEmergencyStopped(agentState);
+  const cleanUrls = urls
+    .map((u) => u.trim())
+    .filter(Boolean)
+    .map((u) => (/^https?:\/\//i.test(u) ? u : `https://${u}`));
+
+  const sites: SiteInspectionItem[] = await Promise.all(
+    cleanUrls.map(async (targetUrl): Promise<SiteInspectionItem> => {
+      const start = Date.now();
+      const isHttps = targetUrl.toLowerCase().startsWith('https://');
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 4500);
+      try {
+        const res = await fetch(targetUrl, {
+          signal: ctrl.signal,
+          headers: { 'User-Agent': 'ZehnBartarReza-SiteComparator/4.0' },
+        });
+        const html = await res.text();
+        const latencyMs = Math.max(1, Date.now() - start);
+
+        const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const descMatch = html.match(
+          /<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i
+        );
+        const headingsCount = (html.match(/<h[1-3]\b/gi) || []).length;
+        const linksCount = (html.match(/<a\s+[^>]*href=/gi) || []).length;
+        const plain = stripHtmlTags(html);
+        const wordCount = plain ? plain.split(/\s+/).length : 0;
+
+        const secHeaders: string[] = [];
+        for (const h of [
+          'strict-transport-security',
+          'content-security-policy',
+          'x-frame-options',
+          'x-content-type-options',
+        ]) {
+          if (res.headers.get(h)) secHeaders.push(h);
+        }
+
+        return {
+          url: targetUrl,
+          reachable: res.ok,
+          statusCode: res.status,
+          latencyMs,
+          isHttps,
+          title: titleMatch ? stripHtmlTags(titleMatch[1]) : targetUrl,
+          description: descMatch ? descMatch[1].trim() : '',
+          headingsCount,
+          linksCount,
+          wordCount,
+          securityHeaders: secHeaders,
+          summaryExcerpt: plain.slice(0, 260),
+        };
+      } catch (err) {
+        return {
+          url: targetUrl,
+          reachable: false,
+          statusCode: 0,
+          latencyMs: Math.max(1, Date.now() - start),
+          isHttps,
+          title: targetUrl,
+          description: '',
+          headingsCount: 0,
+          linksCount: 0,
+          wordCount: 0,
+          securityHeaders: [],
+          summaryExcerpt: `عدم دسترسی مستقیم شبکه از محیط فعلی (${
+            err instanceof Error ? err.message : 'NETWORK_ERR'
+          })`,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    })
+  );
+
+  const reachableSites = sites.filter((s) => s.reachable);
+  const fastest =
+    reachableSites.length > 0
+      ? [...reachableSites].sort((a, b) => a.latencyMs - b.latencyMs)[0]
+      : null;
+  const richest =
+    reachableSites.length > 0
+      ? [...reachableSites].sort((a, b) => b.wordCount - a.wordCount)[0]
+      : null;
+
+  const verdictSummary =
+    reachableSites.length >= 2
+      ? `از میان ${sites.length} سایت بررسی‌شده، «${fastest?.title}» با زمان پاسخ ${fastest?.latencyMs}ms سریع‌ترین عملکرد را داشت و «${richest?.title}» با ${richest?.wordCount} واژه و ${richest?.headingsCount} سرفصل غنی‌ترین محتوای ساختاریافته را ارائه کرد.`
+      : reachableSites.length === 1
+      ? `سایت «${reachableSites[0].title}» در ${reachableSites[0].latencyMs}ms با کد ${reachableSites[0].statusCode} و ${reachableSites[0].wordCount} واژه واکاوی شد.`
+      : `درخواست بررسی ${sites.length} آدرس ثبت شد؛ در محیط فعلی محدودیت دسترسی شبکه خارجی برقرار است.`;
+
+  return {
+    sites,
+    verdictSummary,
+    comparedAt: new Date().toISOString(),
+  };
 }
 
 export async function executeServerWebSearch(params: {
@@ -128,24 +255,24 @@ export async function executeServerWebSearch(params: {
   let nextId = 1;
   const healingNotes: string[] = [];
 
-  // 3. Google Custom Search JSON API (when configured or test endpoint provided)
+  // 3. Google Custom Search JSON API (server-side env secrets ONLY — zero keys in client!)
+  const envGoogleKey = process.env.GOOGLE_CSE_API_KEY?.trim() || '';
+  const envGoogleCx = process.env.GOOGLE_CSE_CX?.trim() || '';
   const googleBase =
     overrides?.googleApiBaseUrl || 'https://www.googleapis.com/customsearch/v1';
-  if (
-    overrides?.googleApiBaseUrl ||
-    (config.googleCseApiKey && config.googleCseCx)
-  ) {
+
+  if (overrides?.googleApiBaseUrl || (envGoogleKey && envGoogleCx)) {
     const gUrl = `${googleBase}?key=${encodeURIComponent(
-      config.googleCseApiKey || 'local-test'
+      envGoogleKey || 'local-test'
     )}&cx=${encodeURIComponent(
-      config.googleCseCx || 'local-cx'
+      envGoogleCx || 'local-cx'
     )}&q=${encodeURIComponent(trimmedQuery)}`;
     const gData = await fetchJsonWithTimeout<{
       items?: Array<{ title?: string; link?: string; snippet?: string }>;
     }>(gUrl, 2800);
 
     if (gData?.items && Array.isArray(gData.items)) {
-      for (const item of gData.items.slice(0, 4)) {
+      for (const item of gData.items.slice(0, 6)) {
         if (item.title && item.link) {
           results.push({
             id: nextId++,
@@ -156,12 +283,12 @@ export async function executeServerWebSearch(params: {
           });
         }
       }
-    } else if (config.googleCseApiKey) {
-      healingNotes.push('کلید Google CSE پاسخ نداد؛ بازیابی از منابع جایگزین فعال شد');
+    } else if (envGoogleKey) {
+      healingNotes.push('کلید سرور Google CSE پاسخ نداد؛ بازیابی از منابع جایگزین فعال شد');
     }
   }
 
-  // 4. Approved Tor SOCKS5 Proxy Search (Ahmia Onion Research Index / Custom Onion Endpoint)
+  // 4. Approved Tor SOCKS5 Proxy Search
   if (mode === 'hybrid_tor_onion') {
     if (torProxyStatus.daemonReachable) {
       const targetUrl =
@@ -179,7 +306,7 @@ export async function executeServerWebSearch(params: {
           const parsed = JSON.parse(socksResp.bodyText) as {
             results?: Array<{ title: string; url: string; snippet: string }>;
           };
-          for (const item of (parsed.results || []).slice(0, 4)) {
+          for (const item of (parsed.results || []).slice(0, 6)) {
             results.push({
               id: nextId++,
               title: item.title,
@@ -190,14 +317,13 @@ export async function executeServerWebSearch(params: {
             });
           }
         } else if (socksResp.bodyText.trim().length > 0) {
-          // Parse HTML search results or page title/excerpt
           const titleMatch = socksResp.bodyText.match(
             /<title[^>]*>([\s\S]*?)<\/title>/i
           );
           const pageTitle = titleMatch
             ? stripHtmlTags(titleMatch[1])
             : `یافته پژوهشی شبکه Tor (${trimmedQuery})`;
-          const cleanExcerpt = stripHtmlTags(socksResp.bodyText).slice(0, 240);
+          const cleanExcerpt = stripHtmlTags(socksResp.bodyText).slice(0, 260);
           results.push({
             id: nextId++,
             title: pageTitle || `نتیجه تونل Tor SOCKS5`,
@@ -222,12 +348,12 @@ export async function executeServerWebSearch(params: {
   }
 
   // 5. Public Web Knowledge Connectors (Wikipedia FA / EN)
-  if (results.length < 4) {
+  if (results.length < 5) {
     const wikiBase =
       overrides?.publicSearchBaseUrl || 'https://fa.wikipedia.org/w/api.php';
     const wikiUrl = `${wikiBase}?action=query&list=search&srsearch=${encodeURIComponent(
       trimmedQuery
-    )}&utf8=1&format=json&srlimit=3`;
+    )}&utf8=1&format=json&srlimit=4`;
 
     const wikiData = await fetchJsonWithTimeout<{
       query?: {
@@ -236,7 +362,7 @@ export async function executeServerWebSearch(params: {
     }>(wikiUrl, 2200);
 
     if (wikiData?.query?.search && Array.isArray(wikiData.query.search)) {
-      for (const item of wikiData.query.search.slice(0, 3)) {
+      for (const item of wikiData.query.search.slice(0, 4)) {
         results.push({
           id: nextId++,
           title: `${item.title} — دانشنامه وب`,
@@ -272,35 +398,48 @@ export async function executeServerWebSearch(params: {
 export async function callOptionalExternalLlm(params: {
   config: RezaPersonalAiConfig;
   prompt: string;
+  conversationMessages?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>;
   searchContext?: WebSearchResponse | null;
 }): Promise<{ content: string; modelUsed: string } | null> {
-  const { config, prompt, searchContext } = params;
+  const { config, prompt, conversationMessages, searchContext } = params;
   const provider = config.preferredProvider;
-  if (provider === 'reza_hybrid_engine') return null;
 
   const citationBlock =
     searchContext && searchContext.results.length > 0
       ? '\nمنابع وب:\n' +
         searchContext.results
-          .slice(0, 4)
+          .slice(0, 5)
           .map((r) => `[${r.id}] ${r.title}: ${r.snippet} (${r.url})`)
           .join('\n')
       : '';
 
   const systemText = `تو دستیار هوش مصنوعی اختصاصی «${config.ownerName}» هستی. دستورالعمل مالک: ${config.customInstructions}${citationBlock}`;
 
+  // Transparent context window management (send recent context without capping stored history)
+  const historyWindow = (conversationMessages || [])
+    .slice(-16)
+    .map((m) => ({
+      role: m.role === 'assistant' ? ('assistant' as const) : ('user' as const),
+      content: m.content.slice(0, 4000),
+    }));
+
+  const openaiKey = process.env.OPENAI_API_KEY?.trim() || '';
+  const anthropicKey = process.env.ANTHROPIC_API_KEY?.trim() || '';
+  const geminiKey = process.env.GEMINI_API_KEY?.trim() || '';
+
   try {
-    if (provider === 'openai' && config.openaiApiKey.trim()) {
+    if ((provider === 'openai' || openaiKey) && openaiKey) {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${config.openaiApiKey.trim()}`,
+          Authorization: `Bearer ${openaiKey}`,
         },
         body: JSON.stringify({
           model: 'gpt-4o',
           messages: [
             { role: 'system', content: systemText },
+            ...historyWindow,
             { role: 'user', content: prompt },
           ],
         }),
@@ -310,23 +449,23 @@ export async function callOptionalExternalLlm(params: {
           choices?: Array<{ message?: { content?: string } }>;
         };
         const text = data.choices?.[0]?.message?.content?.trim();
-        if (text) return { content: text, modelUsed: 'OpenAI GPT-4o (Live)' };
+        if (text) return { content: text, modelUsed: 'OpenAI GPT-4o (Server Cloud)' };
       }
     }
 
-    if (provider === 'anthropic' && config.anthropicApiKey.trim()) {
+    if ((provider === 'anthropic' || anthropicKey) && anthropicKey) {
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-api-key': config.anthropicApiKey.trim(),
+          'x-api-key': anthropicKey,
           'anthropic-version': '2023-06-01',
         },
         body: JSON.stringify({
           model: 'claude-3-7-sonnet-latest',
-          max_tokens: 2048,
+          max_tokens: 4096,
           system: systemText,
-          messages: [{ role: 'user', content: prompt }],
+          messages: [...historyWindow, { role: 'user', content: prompt }],
         }),
       });
       if (res.ok) {
@@ -335,15 +474,15 @@ export async function callOptionalExternalLlm(params: {
         };
         const text = data.content?.[0]?.text?.trim();
         if (text) {
-          return { content: text, modelUsed: 'Claude Sonnet (Live)' };
+          return { content: text, modelUsed: 'Claude Sonnet (Server Cloud)' };
         }
       }
     }
 
-    if (provider === 'google_gemini' && config.geminiApiKey.trim()) {
+    if ((provider === 'google_gemini' || geminiKey) && geminiKey) {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-          config.geminiApiKey.trim()
+          geminiKey
         )}`,
         {
           method: 'POST',
@@ -366,7 +505,7 @@ export async function callOptionalExternalLlm(params: {
         };
         const text =
           data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || '';
-        if (text) return { content: text, modelUsed: 'Google Gemini 2.5 (Live)' };
+        if (text) return { content: text, modelUsed: 'Google Gemini 2.5 (Server Cloud)' };
       }
     }
   } catch {

@@ -6,6 +6,9 @@
   "build": {
     "command": "npm run build:client"
   },
+  "ai": {
+    "binding": "AI"
+  },
   "assets": {
     "directory": "./dist/client",
     "binding": "ASSETS",

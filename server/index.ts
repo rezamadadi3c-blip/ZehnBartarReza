@@ -12,7 +12,7 @@ export async function createAppServer(options?: { dev?: boolean }) {
   const app = express();
   const httpServer = http.createServer(app);
 
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '25mb' }));
 
   // Mount REST API
   app.use('/api', createApiRouter());

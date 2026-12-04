@@ -17,6 +17,7 @@ import {
   Code2,
   Eye,
   Download,
+  Upload,
   Copy,
   Check,
   ChevronDown,
@@ -28,6 +29,9 @@ import {
   Wrench,
   Brain,
   Radio,
+  Paperclip,
+  CloudUpload,
+  Blocks,
   X,
 } from 'lucide-react';
 import type {
@@ -37,6 +41,8 @@ import type {
   AiChatMessage,
   AiPersonaMode,
   AiStudioState,
+  DynamicCapabilityModule,
+  FullSystemBackupBundle,
   TorProxyStatus,
   UserProfile,
   WebSearchMode,
@@ -51,11 +57,25 @@ interface RezaAiStudioViewProps {
   onOpenAgentConsole: () => void;
 }
 
+interface PendingAttachment {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  base64Data?: string;
+  textContent?: string;
+}
+
 interface SpeechRecognitionLike {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void) | null;
+  onresult:
+    | ((event: {
+        results: ArrayLike<
+          ArrayLike<{ transcript: string }> & { isFinal?: boolean }
+        >;
+      }) => void)
+    | null;
   onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start(): void;
@@ -87,6 +107,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
 }) => {
   const [studioState, setStudioState] = useState<AiStudioState | null>(null);
   const [agentState, setAgentState] = useState<AgentSystemState | null>(null);
+  const [dynamicModules, setDynamicModules] = useState<DynamicCapabilityModule[]>([]);
   const [report, setReport] = useState<AgentProgressReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
@@ -94,6 +115,8 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
   const [statusToast, setStatusToast] = useState<string | null>(null);
 
   const [promptInput, setPromptInput] = useState('');
+  const [pendingAttachment, setPendingAttachment] =
+    useState<PendingAttachment | null>(null);
   const [searchQueryFilter, setSearchQueryFilter] = useState('');
   const [searchMode, setSearchMode] = useState<WebSearchMode>('surface_google');
   const [personaMode, setPersonaMode] = useState<AiPersonaMode>('hybrid_flagship');
@@ -102,40 +125,65 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
   const [selectedArtifact, setSelectedArtifact] = useState<AiArtifact | null>(null);
   const [artifactTab, setArtifactTab] = useState<'preview' | 'code'>('preview');
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [expandedReasoningIds, setExpandedReasoningIds] = useState<Record<string, boolean>>({});
+  const [expandedReasoningIds, setExpandedReasoningIds] = useState<
+    Record<string, boolean>
+  >({});
 
-  // Settings & Tor Probe Drawer
+  // Drawers: Settings, Dynamic Modules, Backup
   const [showSettings, setShowSettings] = useState(false);
+  const [showModulesPanel, setShowModulesPanel] = useState(false);
   const [torProbeStatus, setTorProbeStatus] = useState<TorProxyStatus | null>(null);
   const [probingTor, setProbingTor] = useState(false);
 
-  // Live Two-Way Voice Chat State
+  // Dynamic Module Form
+  const [newModSlug, setNewModSlug] = useState('');
+  const [newModName, setNewModName] = useState('');
+  const [newModVersion, setNewModVersion] = useState('1.0.0');
+  const [newModScript, setNewModScript] = useState(
+    "return { summary: 'ماژول سفارشی با موفقیت اجرا شد', timestamp: new Date().toISOString() };"
+  );
+
+  // Live Two-Way & Hands-Free Voice Chat State
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [handsFreeActive, setHandsFreeActive] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [simulatedVoiceText, setSimulatedVoiceText] = useState('');
+
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const handsFreeRef = useRef<boolean>(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    handsFreeRef.current = handsFreeActive;
+  }, [handsFreeActive]);
 
   const showToast = useCallback((msg: string) => {
     setStatusToast(msg);
     setTimeout(() => {
       setStatusToast((prev) => (prev === msg ? null : prev));
-    }, 4200);
+    }, 4500);
   }, []);
 
   const loadStudio = useCallback(async () => {
     try {
-      const data = await apiRequest<{
-        studioState: AiStudioState;
-        agentState: AgentSystemState;
-        report: AgentProgressReport;
-      }>('/api/ai/state');
+      const [data, modsRes] = await Promise.all([
+        apiRequest<{
+          studioState: AiStudioState;
+          agentState: AgentSystemState;
+          report: AgentProgressReport;
+        }>('/api/ai/state'),
+        apiRequest<{ modules: DynamicCapabilityModule[] }>('/api/modules'),
+      ]);
       setStudioState(data.studioState);
       setAgentState(data.agentState);
       setReport(data.report);
+      setDynamicModules(modsRes.modules);
+      setHandsFreeActive(Boolean(data.studioState.config.handsFreeMode));
       const activeConv = data.studioState.conversations.find(
         (c) => c.id === data.studioState.activeConversationId
       );
@@ -168,8 +216,10 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     setSpeakingMsgId(null);
   }, []);
 
+  const startListeningOnceRef = useRef<() => void>(() => {});
+
   const speakText = useCallback(
-    (text: string, msgId?: string) => {
+    (text: string, msgId?: string, autoResumeMic = false) => {
       if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
         showToast('مرورگر فعلی خروجی سنتز گفتار (TTS) ندارد.');
         return;
@@ -200,6 +250,10 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
       utter.onend = () => {
         setIsSpeaking(false);
         setSpeakingMsgId(null);
+        // Hands-Free Loop: automatically resume listening after finishing voice reply
+        if (autoResumeMic && handsFreeRef.current) {
+          setTimeout(() => startListeningOnceRef.current(), 350);
+        }
       };
       utter.onerror = () => {
         setIsSpeaking(false);
@@ -223,7 +277,9 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     return (
       studioState.conversations.find(
         (c) => c.id === studioState.activeConversationId
-      ) || studioState.conversations[0] || null
+      ) ||
+      studioState.conversations[0] ||
+      null
     );
   }, [studioState]);
 
@@ -242,12 +298,21 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
 
   const handleSendMessage = useCallback(
     async (overridePrompt?: string, isVoice = false) => {
-      const text = (overridePrompt ?? promptInput).trim();
-      if (!text || sending) return;
+      const rawText = (overridePrompt ?? promptInput).trim();
+      const effectivePrompt =
+        rawText ||
+        (pendingAttachment
+          ? `لطفاً فایل پیوست «${pendingAttachment.fileName}» را به‌طور کامل تحلیل کن.`
+          : '');
+      if (!effectivePrompt || sending) return;
 
       setSending(true);
       setErrorBanner(null);
-      if (!overridePrompt) setPromptInput('');
+      const attachedToSend = pendingAttachment;
+      if (!overridePrompt) {
+        setPromptInput('');
+        setPendingAttachment(null);
+      }
 
       try {
         const res = await apiRequest<{
@@ -260,10 +325,11 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
           method: 'POST',
           body: JSON.stringify({
             conversationId: activeConversation?.id,
-            prompt: text,
+            prompt: effectivePrompt,
             voiceInput: isVoice,
             personaMode: isVoice ? 'voice_companion' : personaMode,
             searchMode,
+            attachment: attachedToSend || undefined,
           }),
         });
 
@@ -283,7 +349,11 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
           res.studioState.config.autoSpeakResponses ||
           voiceModalOpen
         ) {
-          speakText(res.assistantMessage.content, res.assistantMessage.id);
+          speakText(
+            res.assistantMessage.content,
+            res.assistantMessage.id,
+            voiceModalOpen && handsFreeRef.current
+          );
         }
       } catch (err) {
         setErrorBanner(
@@ -295,6 +365,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     },
     [
       promptInput,
+      pendingAttachment,
       sending,
       activeConversation?.id,
       personaMode,
@@ -317,7 +388,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     const SpeechRec = getBrowserSpeechRecognition();
     if (!SpeechRec) {
       showToast(
-        'مرورگر فعلی میکروفن WebSpeech ندارد؛ از کادر «تست فرمان صوتی» در پنجره صوتی استفاده کنید.'
+        'مرورگر فعلی WebSpeech مستقیم ندارد؛ از کادر فرمان صوتی در پنجره مکالمه استفاده کنید.'
       );
       setVoiceModalOpen(true);
       return;
@@ -344,10 +415,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
         setInterimTranscript((finalCaptured + interim).trim());
       };
 
-      rec.onerror = () => {
-        setIsListening(false);
-      };
-
+      rec.onerror = () => setIsListening(false);
       rec.onend = () => {
         setIsListening(false);
         const spoken = finalCaptured.trim();
@@ -364,7 +432,195 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     } catch {
       setIsListening(false);
     }
-  }, [isListening, stopAllSpeech, studioState?.config.voiceLang, handleSendMessage, showToast]);
+  }, [
+    isListening,
+    stopAllSpeech,
+    studioState?.config.voiceLang,
+    handleSendMessage,
+    showToast,
+  ]);
+
+  useEffect(() => {
+    startListeningOnceRef.current = () => {
+      if (!isListening) toggleVoiceListening();
+    };
+  }, [isListening, toggleVoiceListening]);
+
+  const handleFileChosen = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const isTextLike =
+      file.type.startsWith('text/') ||
+      /\.(txt|md|csv|json|ts|tsx|js|jsx|py|html|xml|yaml|yml)$/i.test(file.name);
+
+    const reader = new FileReader();
+    if (isTextLike) {
+      reader.onload = () => {
+        setPendingAttachment({
+          fileName: file.name,
+          mimeType: file.type || 'text/plain',
+          sizeBytes: file.size,
+          textContent: String(reader.result || ''),
+        });
+      };
+      reader.readAsText(file);
+    } else {
+      reader.onload = () => {
+        setPendingAttachment({
+          fileName: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          sizeBytes: file.size,
+          base64Data: String(reader.result || ''),
+        });
+      };
+      reader.readAsDataURL(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleExportFullBackup = async () => {
+    const res = await apiRequest<{ bundle: FullSystemBackupBundle }>(
+      '/api/backup/export'
+    );
+    const json = JSON.stringify(res.bundle, null, 2);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ZehnBartarReza-Backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('نسخه پشتیبان کامل (حافظه، گفتگوها، ماژول‌ها و پورتفولیو) دانلود شد.');
+  };
+
+  const handleImportFullBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const bundle = JSON.parse(String(reader.result || '{}'));
+        const res = await apiRequest<{
+          studioState: AiStudioState;
+          agentState: AgentSystemState;
+          report: AgentProgressReport;
+        }>('/api/backup/import', {
+          method: 'POST',
+          body: JSON.stringify({ bundle }),
+        });
+        setStudioState(res.studioState);
+        setAgentState(res.agentState);
+        setReport(res.report);
+        showToast('نسخه پشتیبان با موفقیت بازیابی شد.');
+      } catch (err) {
+        setErrorBanner(
+          err instanceof Error ? err.message : 'فایل پشتیبان نامعتبر است'
+        );
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleGoogleDriveCloudBackup = async () => {
+    try {
+      const res = await apiRequest<{
+        status: string;
+        approvalId?: number;
+        message?: string;
+        bundle?: FullSystemBackupBundle;
+        agentState?: AgentSystemState;
+        report?: AgentProgressReport;
+      }>('/api/backup/google-drive', { method: 'POST', body: '{}' });
+
+      if (res.agentState) setAgentState(res.agentState);
+      if (res.report) setReport(res.report);
+
+      if (res.status === 'awaiting_owner_approval') {
+        showToast(
+          `درخواست مجوز پشتیبان‌گیری ابری (#${toPersianDigits(
+            res.approvalId || 0
+          )}) ثبت شد؛ از بخش مجوزهای مالک تأیید کنید.`
+        );
+        return;
+      }
+
+      if (res.bundle && typeof navigator !== 'undefined' && 'share' in navigator) {
+        try {
+          const file = new File(
+            [JSON.stringify(res.bundle, null, 2)],
+            `ZehnBartarReza-Backup-${new Date().toISOString().slice(0, 10)}.json`,
+            { type: 'application/json' }
+          );
+          await navigator.share({
+            title: 'پشتیبان ابری ذهن برتر رضا (Google Drive)',
+            files: [file],
+          });
+          return;
+        } catch {
+          // fallback to download if user cancels native share sheet
+        }
+      }
+      showToast(res.message || 'پشتیبان Google Drive با موفقیت انجام شد.');
+    } catch (err) {
+      setErrorBanner(
+        err instanceof Error ? err.message : 'خطا در پشتیبان‌گیری ابری'
+      );
+    }
+  };
+
+  const handleInstallDynamicModule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await apiRequest<{
+        status: string;
+        approvalId: number;
+        agentState: AgentSystemState;
+        report: AgentProgressReport;
+      }>('/api/modules/install', {
+        method: 'POST',
+        body: JSON.stringify({
+          slug: newModSlug.trim(),
+          name: newModName.trim(),
+          version: newModVersion.trim() || '1.0.0',
+          category: 'custom',
+          description: 'ماژول پویا ثبت‌شده در زمان اجرا بدون نیاز به نصب مجدد APK',
+          actionScript: newModScript,
+        }),
+      });
+      setAgentState(res.agentState);
+      setReport(res.report);
+      setNewModSlug('');
+      setNewModName('');
+      showToast(
+        `درخواست نصب گرم ماژول (#${toPersianDigits(
+          res.approvalId
+        )}) ثبت شد — پس از تأیید مالک بلافاصله فعال می‌شود.`
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'خطا در ثبت ماژول');
+    }
+  };
+
+  const handleRunDynamicModule = async (modId: string) => {
+    try {
+      const res = await apiRequest<{
+        modules: DynamicCapabilityModule[];
+        result: Record<string, unknown>;
+      }>(`/api/modules/${encodeURIComponent(modId)}/run`, {
+        method: 'POST',
+        body: JSON.stringify({ input: { principal: 1000, months: 12, totalMinutes: 120 } }),
+      });
+      setDynamicModules(res.modules);
+      showToast(
+        `خروجی ماژول: ${String(
+          res.result?.summary || JSON.stringify(res.result)
+        )}`
+      );
+    } catch (err) {
+      setErrorBanner(err instanceof Error ? err.message : 'خطا در اجرای ماژول');
+    }
+  };
 
   const handleNewConversation = async () => {
     try {
@@ -372,14 +628,10 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
         '/api/ai/conversations',
         {
           method: 'POST',
-          body: JSON.stringify({
-            title: 'گفتگوی هوشمند جدید',
-            personaMode,
-          }),
+          body: JSON.stringify({ title: 'گفتگوی هوشمند جدید', personaMode }),
         }
       );
       setStudioState(res.studioState);
-      setErrorBanner(null);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'خطا در ایجاد گفتگو');
     }
@@ -424,7 +676,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
       }>('/api/agent/resume', {
         method: 'POST',
         body: JSON.stringify({
-          note: 'بازگشایی کلید توقف اضطراری از استودیو هوش مصنوعی رضا',
+          note: 'بازگشایی کلید توقف اضطراری توسط مالک',
         }),
       });
       setAgentState(res.state);
@@ -438,7 +690,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
       }>('/api/agent/emergency-stop', {
         method: 'POST',
         body: JSON.stringify({
-          reason: 'توقف اضطراری فوری توسط رضا در استودیو هوش مصنوعی',
+          reason: 'توقف اضطراری فوری توسط رضا مددی',
         }),
       });
       setAgentState(res.state);
@@ -467,10 +719,14 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
       setAgentState(res.state);
       setReport(res.report);
       onUserUpdate(res.user);
+      const modsRes = await apiRequest<{ modules: DynamicCapabilityModule[] }>(
+        '/api/modules'
+      );
+      setDynamicModules(modsRes.modules);
       onRefreshDashboard();
       showToast(
         decision === 'approved'
-          ? 'مجوز مالک تأیید شد! اکنون عملیات حساس / پروکسی Tor فعال است.'
+          ? 'مجوز مالک تأیید و اجرا شد!'
           : 'درخواست توسط مالک رد شد.'
       );
     } catch (err) {
@@ -497,7 +753,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
       showToast(
         `خودترمیمی موفق: ${toPersianDigits(
           res.healthCheck.repairedCount
-        )} خطای ساختاری تزریق‌شده به‌صورت خودکار تشخیص و اصلاح شد.`
+        )} خطای تزریق‌شده به‌صورت خودکار تشخیص و اصلاح شد.`
       );
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'خطا در اجرای خودترمیمی');
@@ -513,12 +769,15 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
         agentState: AgentSystemState;
       }>('/api/ai/config', {
         method: 'PUT',
-        body: JSON.stringify(studioState.config),
+        body: JSON.stringify({
+          ...studioState.config,
+          handsFreeMode: handsFreeActive,
+        }),
       });
       setStudioState(res.studioState);
       setAgentState(res.agentState);
       setShowSettings(false);
-      showToast('تنظیمات اختصاصی هوش مصنوعی رضا با موفقیت ذخیره شد.');
+      showToast('تنظیمات اختصاصی بدون ذخیره هیچ کلید محرمانه‌ای در کلاینت ثبت شد.');
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : 'خطا در ذخیره تنظیمات');
     }
@@ -546,25 +805,6 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     }
   };
 
-  const handleExportMarkdown = () => {
-    if (!activeConversation) return;
-    const md =
-      `# ${activeConversation.title}\n\n` +
-      activeConversation.messages
-        .map(
-          (m) =>
-            `### ${m.role === 'user' ? '👤 رضا' : `🤖 ${m.modelUsed}`}\n${m.content}\n`
-        )
-        .join('\n---\n\n');
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `reza-ai-chat-${Date.now()}.md`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
   const copyText = (id: string, text: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedId(id);
@@ -574,7 +814,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
   if (loading || !studioState || !agentState) {
     return (
       <div className="p-8 text-center text-slate-400">
-        در حال راه‌اندازی استودیو هوش مصنوعی اختصاصی رضا...
+        در حال راه‌اندازی دستیار هوشمند شخصی رضا مددی...
       </div>
     );
   }
@@ -586,32 +826,46 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     ? 'bg-slate-950/70 border-slate-800'
     : 'bg-slate-50 border-slate-200';
   const emergencyActive = agentState.emergencyStop.active;
-  const torApproved = agentState.memories.some(
-    (m) => m.key === 'owner_approved_tor_session'
+  const pendingApprovals = agentState.approvals.filter(
+    (a) => a.status === 'pending'
   );
 
   return (
     <div className="space-y-4">
-      {/* Flagship Header & Operational Telemetry Strip */}
-      <div
-        className={`rounded-2xl border p-4 md:p-5 ${cardBg} flex flex-col gap-4`}
-      >
+      {/* Hidden File Inputs */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,.pdf,.csv,.json,.txt,.md,.ts,.js,.py,.html,.mp3,.wav,.m4a"
+        onChange={handleFileChosen}
+        className="hidden"
+      />
+      <input
+        ref={backupInputRef}
+        type="file"
+        accept=".json,application/json"
+        onChange={handleImportFullBackup}
+        className="hidden"
+      />
+
+      {/* Flagship Header & Cloud / Backup / Modules Action Strip */}
+      <div className={`rounded-2xl border p-4 md:p-5 ${cardBg} flex flex-col gap-4`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 flex items-center justify-center shadow-lg">
               <Sparkles className="w-6 h-6 text-white" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="font-black text-base md:text-lg">
-                  استودیو هوش مصنوعی اختصاصی {studioState.config.ownerName}
+                  دستیار هوشمند شخصی {studioState.config.ownerName}
                 </h2>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
-                  ChatGPT Reasoning + Claude Artifacts + Voice AI
+                  Cloud AI + مکالمه بدون دست + تحلیل سند و تصویر
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                مجهز به حافظه پایدار ({toPersianDigits(agentState.memories.length)} رکورد)، کاوشگر Google + Tor SOCKS5، خودترمیمی خطا و نظارت مستقیم مالک
+                متصل به سرویس ابری Worker • بدون سقف مصنوعی پیام و حافظه ({toPersianDigits(agentState.memories.length)} رکورد پایدار) • صفر کلید محرمانه در کد کلاینت/APK
               </p>
             </div>
           </div>
@@ -624,22 +878,38 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
               className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer"
             >
               <Radio className="w-4 h-4 animate-pulse" />
-              <span>مکالمه صوتی زنده</span>
+              <span>مکالمه صوتی (Hands-Free)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowModulesPanel((v) => !v)}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${subBg}`}
+              title="مدیریت و به‌روزرسانی ماژول‌ها بدون نصب مجدد برنامه"
+            >
+              <Blocks className="w-3.5 h-3.5 text-violet-400" />
+              <span>ماژول‌های پویا ({toPersianDigits(dynamicModules.length)})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleGoogleDriveCloudBackup}
+              disabled={emergencyActive}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${subBg}`}
+              title="پشتیبان‌گیری ابری و اتصال به Google Drive"
+            >
+              <CloudUpload className="w-3.5 h-3.5 text-emerald-400" />
+              <span>Google Drive</span>
             </button>
 
             <button
               type="button"
               onClick={handleRunSelfHealingTest}
               disabled={emergencyActive}
-              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
-                darkMode
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20'
-                  : 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-              }`}
-              title="تزریق خطای ساختاری و تست واقعی موتور تشخیص و خودترمیمی"
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${subBg}`}
             >
-              <Wrench className="w-3.5 h-3.5" />
-              <span>تست خودترمیمی خطا</span>
+              <Wrench className="w-3.5 h-3.5 text-cyan-400" />
+              <span>خودترمیمی</span>
             </button>
 
             <button
@@ -648,16 +918,16 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
               className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${subBg}`}
             >
               <Settings className="w-3.5 h-3.5" />
-              <span>تنظیمات و Tor</span>
+              <span>تنظیمات</span>
             </button>
 
             <button
               type="button"
               onClick={handleToggleEmergencyStop}
-              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition-all ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer ${
                 emergencyActive
-                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30'
-                  : 'bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/25'
+                  ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                  : 'bg-rose-600 hover:bg-rose-500 text-white'
               }`}
             >
               <OctagonAlert className="w-4 h-4" />
@@ -668,74 +938,42 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
           </div>
         </div>
 
-        {/* Live Operational Capability Status Pills */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2 text-[11px]">
-          <div className={`px-3 py-2 rounded-xl border ${subBg}`}>
-            <span className="text-slate-400 block">وضعیت هسته خودمختار</span>
-            <b className={emergencyActive ? 'text-rose-400' : 'text-emerald-400'}>
-              {emergencyActive ? '⛔ متوقف (قفل 423)' : '● فعال با نظارت مالک'}
-            </b>
-          </div>
-          <div className={`px-3 py-2 rounded-xl border ${subBg}`}>
-            <span className="text-slate-400 block">حافظه پایدار اختصاصی</span>
-            <b className="text-indigo-400">
-              {toPersianDigits(agentState.memories.length)} خاطره فعال
-            </b>
-          </div>
-          <div className={`px-3 py-2 rounded-xl border ${subBg}`}>
-            <span className="text-slate-400 block">خودترمیمی خطاها</span>
-            <b className="text-cyan-400">
-              {toPersianDigits(report?.selfHealedErrorsCount || 0)} اصلاح موفق
-            </b>
-          </div>
-          <div className={`px-3 py-2 rounded-xl border ${subBg}`}>
-            <span className="text-slate-400 block">تغییرات واقعی دیتابیس</span>
-            <b className="text-violet-400">
-              {toPersianDigits(report?.realDbMutationsCount || 0)} تراکنش ثبت‌شده
-            </b>
-          </div>
-          <div className={`px-3 py-2 rounded-xl border ${subBg}`}>
-            <span className="text-slate-400 block">دروازه مجوز Tor</span>
-            <b className={torApproved ? 'text-emerald-400' : 'text-amber-400'}>
-              {torApproved ? '✓ دارای مجوز مالک' : '🔒 نیازمند تأیید مالک'}
-            </b>
-          </div>
-          <button
-            type="button"
-            onClick={onOpenAgentConsole}
-            className={`px-3 py-2 rounded-xl border text-right cursor-pointer hover:border-indigo-500/50 transition-all ${subBg}`}
-          >
-            <span className="text-slate-400 block">گزارش پیشرفت عامل</span>
-            <b className="text-amber-400">
-              {toPersianDigits(report?.autonomyRatePercent || 100)}٪ نرخ موفقیت ←
-            </b>
-          </button>
-        </div>
-      </div>
-
-      {/* Emergency Stop Active Warning */}
-      {emergencyActive && (
-        <div className="rounded-2xl border-2 border-rose-500 bg-rose-950/60 text-rose-100 p-4 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <OctagonAlert className="w-6 h-6 text-rose-400 shrink-0" />
-            <div className="text-xs md:text-sm">
-              <div className="font-black">
-                کلید توقف اضطراری (Emergency Kill Switch — HTTP 423) فعال است!
-              </div>
-              <div className="text-rose-200/80 mt-0.5">
-                تمام درخواست‌های چت، مکالمه صوتی، جستجوی شبکه و اجرای مراحل خودمختار تا زمان دستور مجدد شما مسدود شده‌اند.
-              </div>
+        {/* Pending Owner Approvals Quick Banner */}
+        {pendingApprovals.length > 0 && (
+          <div className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-amber-200 font-bold">
+              🛡️ {toPersianDigits(pendingApprovals.length)} درخواست حساس (مالی / صرافی تبدیل / ماژول پویا / شبکه Tor / Google Drive) منتظر تأیید مالک است: «{pendingApprovals[0].title}»
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  handleDecideInlineApproval(pendingApprovals[0].id, 'approved')
+                }
+                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold cursor-pointer"
+              >
+                ✓ تأیید مالک
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleDecideInlineApproval(pendingApprovals[0].id, 'rejected')
+                }
+                className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-bold cursor-pointer"
+              >
+                ✕ رد
+              </button>
+              <button
+                type="button"
+                onClick={onOpenAgentConsole}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 cursor-pointer"
+              >
+                همه مجوزها
+              </button>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={handleToggleEmergencyStop}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0 cursor-pointer"
-          >
-            فعال‌سازی مجدد سامانه
-          </button>
-        </div>
-      )}
+        )}
+      </div>
 
       {errorBanner && (
         <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 px-4 py-3 text-xs flex items-center justify-between">
@@ -756,7 +994,95 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
         </div>
       )}
 
-      {/* Personalization, API Keys & Tor Proxy Settings Panel */}
+      {/* Hot-Swappable Dynamic Module Registry Panel */}
+      {showModulesPanel && (
+        <div className={`rounded-2xl border p-5 space-y-4 ${cardBg}`}>
+          <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+            <h3 className="font-black text-sm flex items-center gap-2">
+              <Blocks className="w-4 h-4 text-violet-400" />
+              <span>مرکز مدیریت ماژول‌های پویا (افزودن و ارتقا بدون نصب مجدد APK)</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowModulesPanel(false)}
+              className="text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            {dynamicModules.map((mod) => (
+              <div key={mod.id} className={`p-3.5 rounded-xl border space-y-2 ${subBg}`}>
+                <div className="flex items-center justify-between">
+                  <span className="font-black text-violet-300">
+                    {mod.name} (v{mod.version})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleRunDynamicModule(mod.id)}
+                    className="px-3 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white font-bold cursor-pointer"
+                  >
+                    اجرای ماژول
+                  </button>
+                </div>
+                <p className="text-slate-400 text-[11px]">{mod.description}</p>
+                {mod.lastOutput && (
+                  <div className="text-[11px] text-emerald-300 bg-slate-900 p-2 rounded-lg truncate">
+                    خروجی اخیر: {mod.lastOutput}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+
+          <form
+            onSubmit={handleInstallDynamicModule}
+            className="grid grid-cols-1 md:grid-cols-4 gap-2.5 pt-2 border-t border-slate-800 text-xs"
+          >
+            <input
+              type="text"
+              required
+              dir="ltr"
+              placeholder="slug (e.g. gold-calc)"
+              value={newModSlug}
+              onChange={(e) => setNewModSlug(e.target.value)}
+              className={`rounded-xl border px-3 py-2 ${subBg}`}
+            />
+            <input
+              type="text"
+              required
+              placeholder="نام فارسی ماژول جدید یا به‌روزرسانی"
+              value={newModName}
+              onChange={(e) => setNewModName(e.target.value)}
+              className={`rounded-xl border px-3 py-2 ${subBg}`}
+            />
+            <input
+              type="text"
+              dir="ltr"
+              placeholder="نسخه (1.0.0)"
+              value={newModVersion}
+              onChange={(e) => setNewModVersion(e.target.value)}
+              className={`rounded-xl border px-3 py-2 ${subBg}`}
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold px-4 py-2 cursor-pointer"
+            >
+              ثبت/ارتقای گرم (نیازمند تأیید مالک)
+            </button>
+            <textarea
+              rows={2}
+              dir="ltr"
+              value={newModScript}
+              onChange={(e) => setNewModScript(e.target.value)}
+              className={`md:col-span-4 rounded-xl border px-3 py-2 font-mono text-[11px] ${subBg}`}
+            />
+          </form>
+        </div>
+      )}
+
+      {/* Personalization, Cloud Worker URL & Tor Proxy Settings (ZERO SECRETS IN CLIENT) */}
       {showSettings && (
         <form
           onSubmit={handleSaveConfig}
@@ -765,7 +1091,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
           <div className="flex items-center justify-between border-b border-slate-800 pb-3">
             <h3 className="font-black text-sm flex items-center gap-2">
               <Settings className="w-4 h-4 text-indigo-400" />
-              <span>تنظیمات اختصاصی رضا، صدا، موتور جستجوی Google و پروکسی Tor</span>
+              <span>تنظیمات دستیار، آدرس Worker ابری و پروکسی Tor (امنیت کامل — بدون ذخیره کلید در کلاینت)</span>
             </h3>
             <button
               type="button"
@@ -779,7 +1105,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             <div>
               <label className="block text-slate-400 mb-1 font-bold">
-                نام مالک اختصاصی
+                نام مالک پروژه
               </label>
               <input
                 type="text"
@@ -796,38 +1122,28 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
 
             <div>
               <label className="block text-slate-400 mb-1 font-bold">
-                هسته پردازش زبان (LLM Provider)
+                آدرس سرویس ابری Worker موجود (همگام بین وب و اندروید)
               </label>
-              <select
-                value={studioState.config.preferredProvider}
+              <input
+                type="url"
+                dir="ltr"
+                value={studioState.config.cloudWorkerUrl}
                 onChange={(e) =>
                   setStudioState({
                     ...studioState,
                     config: {
                       ...studioState.config,
-                      preferredProvider: e.target
-                        .value as AiStudioState['config']['preferredProvider'],
+                      cloudWorkerUrl: e.target.value,
                     },
                   })
                 }
-                className={`w-full rounded-xl border px-3 py-2 ${subBg}`}
-              >
-                <option value="reza_hybrid_engine">
-                  هسته هیبریدی داخلی رضا (بدون نیاز به کلید — آماده به کار)
-                </option>
-                <option value="openai">OpenAI GPT-4o (با کلید API شخصی)</option>
-                <option value="anthropic">
-                  Anthropic Claude 3.7 Sonnet (با کلید API شخصی)
-                </option>
-                <option value="google_gemini">
-                  Google Gemini 2.5 Flash (با کلید API شخصی)
-                </option>
-              </select>
+                className={`w-full rounded-xl border px-3 py-2 text-left ${subBg}`}
+              />
             </div>
 
             <div className="md:col-span-2">
               <label className="block text-slate-400 mb-1 font-bold">
-                دستورالعمل دائمی شخصی (Custom Instructions مشابه ChatGPT/Claude)
+                دستورالعمل دائمی شخصی (Custom Instructions)
               </label>
               <textarea
                 rows={2}
@@ -847,7 +1163,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
 
             <div>
               <label className="block text-slate-400 mb-1 font-bold">
-                میزبان و پورت پروکسی SOCKS5 شبکه Tor (۹۰۵۰ دیمن / ۹۱۵۰ مرورگر Tor)
+                پروکسی محلی SOCKS5 شبکه Tor (۹۰۵۰ / ۹۱۵۰)
               </label>
               <div className="flex gap-2">
                 <input
@@ -864,7 +1180,6 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                     })
                   }
                   className={`flex-1 rounded-xl border px-3 py-2 text-left ${subBg}`}
-                  placeholder="127.0.0.1"
                 />
                 <input
                   type="number"
@@ -885,19 +1200,13 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                   type="button"
                   onClick={handleProbeTor}
                   disabled={probingTor}
-                  className="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold shrink-0 cursor-pointer"
+                  className="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold cursor-pointer"
                 >
-                  {probingTor ? '...' : 'تست پورت Tor'}
+                  {probingTor ? '...' : 'تست پورت'}
                 </button>
               </div>
               {torProbeStatus && (
-                <div
-                  className={`mt-1.5 text-[11px] ${
-                    torProbeStatus.daemonReachable
-                      ? 'text-emerald-400'
-                      : 'text-amber-400'
-                  }`}
-                >
+                <div className="mt-1.5 text-[11px] text-amber-300">
                   {torProbeStatus.statusMessage}
                 </div>
               )}
@@ -905,43 +1214,17 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
 
             <div>
               <label className="block text-slate-400 mb-1 font-bold">
-                تنظیمات مکالمه صوتی (زبان، سرعت و خوانش خودکار)
+                تنظیمات مکالمه صوتی و بدون دخالت دست
               </label>
-              <div className="flex items-center gap-2">
-                <select
-                  value={studioState.config.voiceLang}
-                  onChange={(e) =>
-                    setStudioState({
-                      ...studioState,
-                      config: {
-                        ...studioState.config,
-                        voiceLang: e.target.value as 'fa-IR' | 'en-US',
-                      },
-                    })
-                  }
-                  className={`rounded-xl border px-2.5 py-2 ${subBg}`}
-                >
-                  <option value="fa-IR">فارسی (fa-IR)</option>
-                  <option value="en-US">انگلیسی (en-US)</option>
-                </select>
-                <input
-                  type="number"
-                  step="0.05"
-                  min="0.6"
-                  max="1.8"
-                  value={studioState.config.voiceRate}
-                  onChange={(e) =>
-                    setStudioState({
-                      ...studioState,
-                      config: {
-                        ...studioState.config,
-                        voiceRate: Number(e.target.value) || 1.0,
-                      },
-                    })
-                  }
-                  className={`w-20 rounded-xl border px-2.5 py-2 text-center ${subBg}`}
-                  title="سرعت خوانش صوتی"
-                />
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <label className="flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={handsFreeActive}
+                    onChange={(e) => setHandsFreeActive(e.target.checked)}
+                  />
+                  <span>حلقه مکالمه بدون دخالت دست (Hands-Free)</span>
+                </label>
                 <label className="flex items-center gap-1.5 cursor-pointer">
                   <input
                     type="checkbox"
@@ -956,103 +1239,46 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                       })
                     }
                   />
-                  <span>پخش خودکار پاسخ‌ها</span>
+                  <span>خوانش خودکار پاسخ‌ها</span>
                 </label>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1 font-bold">
-                کلید API اختیاری (OpenAI / Claude / Gemini)
-              </label>
-              <input
-                type="password"
-                dir="ltr"
-                placeholder="sk-... / sk-ant-... (اختیاری)"
-                value={
-                  studioState.config.preferredProvider === 'anthropic'
-                    ? studioState.config.anthropicApiKey
-                    : studioState.config.preferredProvider === 'google_gemini'
-                    ? studioState.config.geminiApiKey
-                    : studioState.config.openaiApiKey
-                }
-                onChange={(e) => {
-                  const val = e.target.value;
-                  const p = studioState.config.preferredProvider;
-                  setStudioState({
-                    ...studioState,
-                    config: {
-                      ...studioState.config,
-                      ...(p === 'anthropic'
-                        ? { anthropicApiKey: val }
-                        : p === 'google_gemini'
-                        ? { geminiApiKey: val }
-                        : { openaiApiKey: val }),
-                    },
-                  });
-                }}
-                className={`w-full rounded-xl border px-3 py-2 text-left ${subBg}`}
-              />
-            </div>
-
-            <div>
-              <label className="block text-slate-400 mb-1 font-bold">
-                Google Custom Search API Key & CX (اختیاری برای سهمیه اختصاصی گوگل)
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="password"
-                  dir="ltr"
-                  placeholder="GOOGLE_CSE_KEY"
-                  value={studioState.config.googleCseApiKey}
-                  onChange={(e) =>
-                    setStudioState({
-                      ...studioState,
-                      config: {
-                        ...studioState.config,
-                        googleCseApiKey: e.target.value,
-                      },
-                    })
-                  }
-                  className={`flex-1 rounded-xl border px-3 py-2 text-left ${subBg}`}
-                />
-                <input
-                  type="text"
-                  dir="ltr"
-                  placeholder="CSE_CX_ID"
-                  value={studioState.config.googleCseCx}
-                  onChange={(e) =>
-                    setStudioState({
-                      ...studioState,
-                      config: {
-                        ...studioState.config,
-                        googleCseCx: e.target.value,
-                      },
-                    })
-                  }
-                  className={`w-32 rounded-xl border px-3 py-2 text-left ${subBg}`}
-                />
               </div>
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+            <div className="flex items-center gap-2 text-xs">
+              <button
+                type="button"
+                onClick={handleExportFullBackup}
+                className={`px-3 py-2 rounded-xl border font-bold flex items-center gap-1.5 cursor-pointer ${subBg}`}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>دانلود فایل پشتیبان کامل (JSON)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => backupInputRef.current?.click()}
+                className={`px-3 py-2 rounded-xl border font-bold flex items-center gap-1.5 cursor-pointer ${subBg}`}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>بازیابی از فایل پشتیبان</span>
+              </button>
+            </div>
+
             <button
               type="submit"
               className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
             >
-              ذخیره تنظیمات اختصاصی
+              ذخیره تنظیمات
             </button>
           </div>
         </form>
       )}
 
-      {/* Main 3-Column Workspace: Conversations | Chat Stream | Live Claude Artifacts */}
+      {/* Main 3-Column Workspace */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Conversations Sidebar */}
-        <div
-          className={`lg:col-span-3 rounded-2xl border p-3.5 space-y-3 ${cardBg}`}
-        >
+        <div className={`lg:col-span-3 rounded-2xl border p-3.5 space-y-3 ${cardBg}`}>
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -1065,9 +1291,9 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
             </button>
             <button
               type="button"
-              onClick={handleExportMarkdown}
+              onClick={handleExportFullBackup}
               className={`p-2.5 rounded-xl border text-xs cursor-pointer ${subBg}`}
-              title="خروجی Markdown گفتگو"
+              title="پشتیبان کامل سامانه"
             >
               <Download className="w-4 h-4" />
             </button>
@@ -1077,7 +1303,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
             <Search className="w-3.5 h-3.5 text-slate-400 absolute right-3 top-2.5" />
             <input
               type="text"
-              placeholder="جستجو در تاریخچه گفتگوها..."
+              placeholder="جستجو در تمام گفتگوها..."
               value={searchQueryFilter}
               onChange={(e) => setSearchQueryFilter(e.target.value)}
               className={`w-full rounded-xl border pr-8 pl-3 py-2 text-xs ${subBg}`}
@@ -1100,7 +1326,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                   <div className="truncate flex-1">
                     <div className="truncate">{conv.title}</div>
                     <div className="text-[10px] text-slate-500 mt-0.5">
-                      {toPersianDigits(conv.messages.length)} پیام
+                      {toPersianDigits(conv.messages.length)} پیام (بدون سقف مصنوعی)
                     </div>
                   </div>
                   <div className="flex items-center gap-1 opacity-75 group-hover:opacity-100">
@@ -1110,7 +1336,6 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                       className={`p-1 rounded hover:bg-slate-800 ${
                         conv.pinned ? 'text-amber-400' : 'text-slate-400'
                       }`}
-                      title="سنجاق گفتگو"
                     >
                       <Pin className="w-3 h-3" />
                     </button>
@@ -1118,7 +1343,6 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                       type="button"
                       onClick={(e) => handleDeleteConversation(conv.id, e)}
                       className="p-1 rounded hover:bg-rose-500/20 text-rose-400"
-                      title="حذف گفتگو"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -1126,49 +1350,6 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                 </div>
               );
             })}
-          </div>
-
-          {/* Quick Flagship Prompt Starters */}
-          <div className="pt-2 border-t border-slate-800/70 space-y-1.5">
-            <div className="text-[11px] font-bold text-slate-400">
-              دستورات سریع آزمایش قابلیت‌ها:
-            </div>
-            {[
-              {
-                label: '⚡ ساخت ماشین‌حساب مهندسی زنده (Claude Artifact)',
-                prompt: 'یک ماشین حساب مهندسی تعاملی به صورت آرتیفکت زنده بساز',
-              },
-              {
-                label: '🌐 جستجوی گوگل و وب درباره هوش مصنوعی خودمختار',
-                prompt: 'جدیدترین معماری هوش مصنوعی خودمختار و مدل‌های استدلالی را در گوگل و وب بررسی کن',
-              },
-              {
-                label: '🧅 کاوش پژوهشی شبکه Tor درباره رمزنگاری (با مجوز مالک)',
-                prompt: 'معماری مسیریابی پیازی Tor و امنیت حریم خصوصی را بررسی کن',
-                forceTor: true,
-              },
-              {
-                label: '🧠 ثبت در حافظه پایدار اختصاصی رضا',
-                prompt: 'یادت بمونه هدف من مطالعه روزانه ۹۰ دقیقه هوش مصنوعی و تمرین تمرکز عمیق است',
-              },
-              {
-                label: '⚙️ اجرای خودکار ماموریت ساخت فلش‌کارت و عادت',
-                prompt: 'یک ماموریت اجرا کن و فلش‌کارت لیتنر و عادت روزانه برای تقویت حافظه بساز',
-              },
-            ].map((item, idx) => (
-              <button
-                key={idx}
-                type="button"
-                disabled={emergencyActive || sending}
-                onClick={() => {
-                  if (item.forceTor) setSearchMode('hybrid_tor_onion');
-                  handleSendMessage(item.prompt, false);
-                }}
-                className={`w-full text-right text-[11px] px-2.5 py-2 rounded-xl border hover:border-indigo-500/40 transition-all cursor-pointer disabled:opacity-50 ${subBg}`}
-              >
-                {item.label}
-              </button>
-            ))}
           </div>
         </div>
 
@@ -1187,16 +1368,16 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                 className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold ${subBg}`}
               >
                 <option value="hybrid_flagship">
-                  ✨ حالت پرچمدار (ChatGPT + Claude)
+                  ✨ حالت پرچمدار ابری (ChatGPT + Claude)
                 </option>
                 <option value="claude_architect">
-                  🧩 معمار کد و آرتیفکت (سبک Claude)
+                  🧩 معمار کد و آرتیفکت زنده
                 </option>
                 <option value="chatgpt_reasoner">
-                  🧠 استدلال عمیق زنجیره‌ای (سبک o3)
+                  🧠 استدلال عمیق و مقایسه وب
                 </option>
                 <option value="voice_companion">
-                  🎙️ همدم مکالمه صوتی روان
+                  🎙️ همدم مکالمه صوتی بدون دست
                 </option>
               </select>
 
@@ -1222,7 +1403,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                   }`}
                 >
                   <Globe className="w-3 h-3" />
-                  <span>وب + Google</span>
+                  <span>جستجوی وب + Google</span>
                 </button>
                 <button
                   type="button"
@@ -1232,7 +1413,6 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                       ? 'bg-violet-600 text-white'
                       : 'text-slate-400'
                   }`}
-                  title="جستجوی پژوهشی ترکیبی از طریق پروکسی SOCKS5 شبکه Tor (تحت نظارت مالک)"
                 >
                   <ShieldAlert className="w-3 h-3" />
                   <span>گوگل + Tor</span>
@@ -1282,7 +1462,12 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                             <span>{studioState.config.ownerName}</span>
                             {msg.voiceInput && (
                               <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">
-                                🎙️ پیام صوتی
+                                🎙️ صوتی
+                              </span>
+                            )}
+                            {msg.attachmentSummary && (
+                              <span className="px-1.5 py-0.5 rounded bg-white/20 text-[10px]">
+                                📎 {msg.attachmentSummary.fileName}
                               </span>
                             )}
                           </>
@@ -1303,7 +1488,6 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                                 : speakText(msg.content, msg.id)
                             }
                             className="px-2 py-0.5 rounded-lg bg-indigo-500/15 text-indigo-300 hover:bg-indigo-500/25 flex items-center gap-1 cursor-pointer"
-                            title="پخش صوتی پیام"
                           >
                             {speakingMsgId === msg.id ? (
                               <VolumeX className="w-3 h-3" />
@@ -1318,7 +1502,6 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                             type="button"
                             onClick={() => copyText(msg.id, msg.content)}
                             className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 cursor-pointer"
-                            title="کپی متن"
                           >
                             {copiedId === msg.id ? (
                               <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -1330,7 +1513,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                       )}
                     </div>
 
-                    {/* Extended Thinking / Chain-of-Thought Accordion */}
+                    {/* Reasoning Steps */}
                     {!isUser &&
                       msg.reasoningSteps &&
                       msg.reasoningSteps.length > 0 && (
@@ -1348,8 +1531,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                             <span className="flex items-center gap-1.5">
                               <Brain className="w-3.5 h-3.5" />
                               <span>
-                                فرآیند تفکر و استدلال گام‌به‌گام (
-                                {toPersianDigits(msg.reasoningSteps.length)} مرحله)
+                                زنجیره استدلال ({toPersianDigits(msg.reasoningSteps.length)} مرحله)
                               </span>
                             </span>
                             {reasoningOpen ? (
@@ -1367,9 +1549,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                                   </span>
                                   <div>
                                     <span className="font-bold">{st.title}</span> —{' '}
-                                    <span className="text-slate-400">
-                                      {st.detail} ({toPersianDigits(st.durationMs)}ms)
-                                    </span>
+                                    <span className="text-slate-400">{st.detail}</span>
                                   </div>
                                 </div>
                               ))}
@@ -1378,31 +1558,51 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                         </div>
                       )}
 
-                    {/* Message Body */}
                     <div className="whitespace-pre-wrap">{msg.content}</div>
 
-                    {/* Self-Healing Notification Badge */}
-                    {msg.selfHealedNote && (
-                      <div className="mt-3 px-3 py-2 rounded-xl bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-[11px]">
-                        🛠️ <b>گزارش خودترمیمی خودکار:</b> {msg.selfHealedNote}
-                      </div>
-                    )}
+                    {/* Site Comparison Structured Table */}
+                    {!isUser &&
+                      msg.siteComparison &&
+                      msg.siteComparison.sites.length > 0 && (
+                        <div className="mt-3 overflow-x-auto rounded-xl border border-slate-800">
+                          <table className="w-full text-[11px] text-right">
+                            <thead className="bg-slate-900 text-slate-300">
+                              <tr>
+                                <th className="p-2">سایت</th>
+                                <th className="p-2">وضعیت</th>
+                                <th className="p-2">تأخیر</th>
+                                <th className="p-2">واژگان / سرفصل</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {msg.siteComparison.sites.map((s, idx) => (
+                                <tr
+                                  key={idx}
+                                  className="border-t border-slate-800/80"
+                                >
+                                  <td className="p-2 font-bold text-indigo-300">
+                                    {s.title}
+                                  </td>
+                                  <td className="p-2">
+                                    {s.reachable ? `✓ ${s.statusCode}` : 'محدود'}
+                                  </td>
+                                  <td className="p-2">{s.latencyMs}ms</td>
+                                  <td className="p-2">
+                                    {s.wordCount} واژه / {s.headingsCount} تیتر
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
 
-                    {/* Inline Owner Approval Gate Card for Sensitive Actions / Tor */}
+                    {/* Inline Owner Approval Gate */}
                     {relatedApproval && (
-                      <div className="mt-3 p-3.5 rounded-xl border-2 border-amber-500/50 bg-amber-950/30 space-y-2.5">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
-                            <ShieldAlert className="w-4 h-4" />
-                            <span>{relatedApproval.title}</span>
-                          </span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/20 text-amber-200">
-                            {relatedApproval.status === 'pending'
-                              ? 'منتظر تأیید مالک'
-                              : relatedApproval.status === 'approved'
-                              ? '✓ تأیید شد'
-                              : '✕ رد شد'}
-                          </span>
+                      <div className="mt-3 p-3.5 rounded-xl border-2 border-amber-500/50 bg-amber-950/30 space-y-2">
+                        <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                          <ShieldAlert className="w-4 h-4" />
+                          <span>{relatedApproval.title}</span>
                         </div>
                         <p className="text-[11px] text-amber-100/80">
                           {relatedApproval.description}
@@ -1420,7 +1620,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                               className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                             >
                               <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>تأیید مالک و صدور مجوز اجرا</span>
+                              <span>تأیید مالک</span>
                             </button>
                             <button
                               type="button"
@@ -1439,7 +1639,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                       </div>
                     )}
 
-                    {/* Artifact Launch Button */}
+                    {/* Artifacts */}
                     {msg.artifacts && msg.artifacts.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-2">
                         {msg.artifacts.map((art) => (
@@ -1450,63 +1650,37 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                               setSelectedArtifact(art);
                               setArtifactTab('preview');
                             }}
-                            className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-violet-600/30 to-indigo-600/30 border border-violet-500/40 text-violet-200 text-xs font-bold flex items-center gap-2 cursor-pointer hover:border-violet-400"
+                            className="px-3.5 py-2 rounded-xl bg-violet-600/25 border border-violet-500/40 text-violet-200 text-xs font-bold flex items-center gap-2 cursor-pointer"
                           >
                             <Code2 className="w-4 h-4 text-violet-300" />
-                            <span>باز کردن آرتیفکت زنده: {art.title}</span>
+                            <span>آرتیفکت زنده: {art.title}</span>
                           </button>
                         ))}
                       </div>
                     )}
 
-                    {/* Google App Deep Links & Cited Web/Tor Sources */}
+                    {/* Citations & Google Links */}
                     {(msg.googleLinks ||
                       (msg.citations && msg.citations.length > 0)) && (
                       <div className="mt-3 pt-3 border-t border-slate-800/80 space-y-2">
                         {msg.googleLinks && (
                           <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                            <span className="text-slate-400 font-bold">
-                              اتصال مستقیم به Google:
-                            </span>
                             <a
                               href={msg.googleLinks.web}
                               target="_blank"
                               rel="noreferrer"
-                              className="px-2.5 py-1 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-500/30 hover:bg-blue-500/25 flex items-center gap-1"
+                              className="px-2.5 py-1 rounded-lg bg-blue-500/15 text-blue-300 border border-blue-500/30 flex items-center gap-1"
                             >
                               <ExternalLink className="w-3 h-3" />
-                              <span>جستجو در Google</span>
+                              <span>Google Web</span>
                             </a>
                             <a
                               href={msg.googleLinks.intentUri}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25 flex items-center gap-1"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 flex items-center gap-1"
                             >
                               <Play className="w-3 h-3" />
-                              <span>اپلیکیشن Google (اندروید)</span>
+                              <span>اپلیکیشن Google</span>
                             </a>
-                            <a
-                              href={msg.googleLinks.scholar}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 hover:bg-indigo-500/25"
-                            >
-                              Google Scholar
-                            </a>
-                            <a
-                              href={msg.googleLinks.news}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="px-2.5 py-1 rounded-lg bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 hover:bg-cyan-500/25"
-                            >
-                              Google News
-                            </a>
-                          </div>
-                        )}
-
-                        {msg.torStatus && searchMode === 'hybrid_tor_onion' && (
-                          <div className="text-[11px] text-violet-300 bg-violet-950/30 border border-violet-500/30 rounded-lg px-2.5 py-1.5">
-                            🧅 <b>وضعیت تونل SOCKS5 Tor:</b>{' '}
-                            {msg.torStatus.statusMessage}
                           </div>
                         )}
 
@@ -1541,7 +1715,24 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Composer Input + Voice Mic Button */}
+          {/* Pending Attachment Preview Bar */}
+          {pendingAttachment && (
+            <div className="px-3.5 py-2 border-t border-slate-800 bg-indigo-950/30 flex items-center justify-between text-xs">
+              <span className="text-indigo-200 font-bold truncate">
+                📎 فایل آماده تحلیل: {pendingAttachment.fileName} (
+                {Math.max(1, Math.round(pendingAttachment.sizeBytes / 1024))} KB)
+              </span>
+              <button
+                type="button"
+                onClick={() => setPendingAttachment(null)}
+                className="text-rose-400 font-bold cursor-pointer"
+              >
+                حذف پیوست
+              </button>
+            </div>
+          )}
+
+          {/* Composer Input + Attachment + Mic */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1552,13 +1743,23 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
             <button
               type="button"
               disabled={emergencyActive}
+              onClick={() => fileInputRef.current?.click()}
+              className={`p-3 rounded-xl border text-indigo-400 hover:border-indigo-500/50 shrink-0 cursor-pointer ${subBg}`}
+              title="پیوست تصویر، PDF، CSV، JSON یا کد برای تحلیل"
+            >
+              <Paperclip className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              disabled={emergencyActive}
               onClick={toggleVoiceListening}
-              className={`p-3 rounded-xl font-bold shrink-0 cursor-pointer transition-all ${
+              className={`p-3 rounded-xl font-bold shrink-0 cursor-pointer ${
                 isListening
-                  ? 'bg-rose-600 text-white animate-pulse shadow-lg shadow-rose-500/30'
+                  ? 'bg-rose-600 text-white animate-pulse'
                   : `${subBg} border text-cyan-400 hover:border-cyan-500/50`
               }`}
-              title="ضبط فرمان صوتی مستقیم (Web Speech)"
+              title="ضبط فرمان صوتی"
             >
               {isListening ? (
                 <MicOff className="w-5 h-5" />
@@ -1578,17 +1779,17 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                   handleSendMessage();
                 }
               }}
-              placeholder={
-                emergencyActive
-                  ? 'سامانه در حالت توقف اضطراری قفل است...'
-                  : 'هر سؤالی داری بپرس، بگو آرتیفکت بسازد، در گوگل/Tor جستجو کند یا ماموریت خودمختار اجرا نماید...'
-              }
+              placeholder="پیام بنویسید، تصویر یا سند پیوست کنید، ۲ لینک برای مقایسه سایت‌ها بدهید یا با صدا صحبت کنید..."
               className={`flex-1 rounded-xl border px-3.5 py-2.5 text-xs md:text-sm resize-none ${subBg}`}
             />
 
             <button
               type="submit"
-              disabled={emergencyActive || sending || !promptInput.trim()}
+              disabled={
+                emergencyActive ||
+                sending ||
+                (!promptInput.trim() && !pendingAttachment)
+              }
               className="px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
             >
               <Send className="w-4 h-4" />
@@ -1597,44 +1798,39 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
           </form>
         </div>
 
-        {/* Right/Left Split: Claude-Style Live Interactive Artifacts Panel */}
+        {/* Claude-Style Live Artifacts Panel */}
         {selectedArtifact && (
           <div
             className={`lg:col-span-4 rounded-2xl border flex flex-col h-[680px] ${cardBg}`}
           >
             <div className="p-3 border-b border-slate-800 flex items-center justify-between gap-2">
-              <div className="truncate">
-                <div className="text-xs font-black text-violet-300 truncate">
-                  {selectedArtifact.title}
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  پنل پیش‌نمایش زنده (Claude Artifacts)
-                </div>
+              <div className="text-xs font-black text-violet-300 truncate">
+                {selectedArtifact.title}
               </div>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   onClick={() => setArtifactTab('preview')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer flex items-center gap-1 ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
                     artifactTab === 'preview'
                       ? 'bg-violet-600 text-white'
                       : 'text-slate-400'
                   }`}
                 >
-                  <Eye className="w-3 h-3" />
-                  <span>اجرا</span>
+                  <Eye className="w-3 h-3 inline ml-1" />
+                  اجرا
                 </button>
                 <button
                   type="button"
                   onClick={() => setArtifactTab('code')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer flex items-center gap-1 ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
                     artifactTab === 'code'
                       ? 'bg-violet-600 text-white'
                       : 'text-slate-400'
                   }`}
                 >
-                  <Code2 className="w-3 h-3" />
-                  <span>کد</span>
+                  <Code2 className="w-3 h-3 inline ml-1" />
+                  کد
                 </button>
                 <button
                   type="button"
@@ -1668,56 +1864,17 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                 </pre>
               )}
             </div>
-
-            <div className="p-3 border-t border-slate-800 flex items-center justify-between text-xs">
-              <button
-                type="button"
-                onClick={() =>
-                  copyText(selectedArtifact.id, selectedArtifact.content)
-                }
-                className={`px-3 py-1.5 rounded-xl border font-bold flex items-center gap-1.5 cursor-pointer ${subBg}`}
-              >
-                <Copy className="w-3.5 h-3.5" />
-                <span>
-                  {copiedId === selectedArtifact.id ? 'کپی شد!' : 'کپی کد منبع'}
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const ext =
-                    selectedArtifact.type === 'html'
-                      ? 'html'
-                      : selectedArtifact.type === 'svg'
-                      ? 'svg'
-                      : 'ts';
-                  const blob = new Blob([selectedArtifact.content], {
-                    type: 'text/plain;charset=utf-8',
-                  });
-                  const u = URL.createObjectURL(blob);
-                  const a = document.createElement('a');
-                  a.href = u;
-                  a.download = `reza-artifact.${ext}`;
-                  a.click();
-                  URL.revokeObjectURL(u);
-                }}
-                className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>دانلود فایل</span>
-              </button>
-            </div>
           </div>
         )}
       </div>
 
-      {/* Live Two-Way Voice Chat Modal (ChatGPT Advanced Voice Mode Style) */}
+      {/* Hands-Free Live Voice Modal */}
       {voiceModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
           <div className="max-w-md w-full rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center space-y-5 shadow-2xl">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-cyan-400">
-                🎙️ مکالمه صوتی دوطرفه اختصاصی {studioState.config.ownerName}
+                🎙️ مکالمه صوتی بدون دخالت دست (Hands-Free)
               </span>
               <button
                 type="button"
@@ -1727,23 +1884,31 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                   setIsListening(false);
                   setVoiceModalOpen(false);
                 }}
-                className="p-1.5 rounded-xl bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-xl bg-slate-800 text-slate-300 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            {/* Animated Voice Orb */}
-            <div className="py-4 flex flex-col items-center justify-center">
+            <label className="inline-flex items-center gap-2 text-xs text-emerald-300 cursor-pointer bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/30">
+              <input
+                type="checkbox"
+                checked={handsFreeActive}
+                onChange={(e) => setHandsFreeActive(e.target.checked)}
+              />
+              <span>ادامه خودکار گوش‌دادن پس از اتمام پاسخ صوتی (بدون لمس صفحه)</span>
+            </label>
+
+            <div className="py-3 flex flex-col items-center justify-center">
               <button
                 type="button"
                 onClick={toggleVoiceListening}
                 className={`w-32 h-32 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-2xl ${
                   isListening
-                    ? 'bg-gradient-to-br from-rose-500 to-orange-500 scale-110 animate-pulse shadow-rose-500/40'
+                    ? 'bg-gradient-to-br from-rose-500 to-orange-500 scale-110 animate-pulse'
                     : isSpeaking
-                    ? 'bg-gradient-to-br from-emerald-500 to-cyan-500 scale-105 animate-pulse shadow-cyan-500/40'
-                    : 'bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 hover:scale-105 shadow-indigo-500/30'
+                    ? 'bg-gradient-to-br from-emerald-500 to-cyan-500 scale-105 animate-pulse'
+                    : 'bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 hover:scale-105'
                 }`}
               >
                 {isListening ? (
@@ -1759,20 +1924,13 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                 {isListening
                   ? 'در حال شنیدن صدای شما...'
                   : sending
-                  ? 'در حال استدلال و آماده‌سازی پاسخ صوتی...'
+                  ? 'در حال پردازش ابری...'
                   : isSpeaking
-                  ? 'در حال بیان پاسخ صوتی (برای قطع صدا ضربه بزنید)'
-                  : 'برای شروع صحبت روی گوی هوشمند ضربه بزنید'}
+                  ? 'در حال خواندن پاسخ صوتی...'
+                  : 'برای شروع مکالمه ضربه بزنید'}
               </div>
-
-              {interimTranscript && (
-                <div className="mt-2 px-3 py-1.5 rounded-xl bg-slate-800 text-xs text-cyan-300">
-                  «{interimTranscript}»
-                </div>
-              )}
             </div>
 
-            {/* Hardware-free Voice Turn Simulator / Quick Input */}
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1787,7 +1945,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                 type="text"
                 value={simulatedVoiceText}
                 onChange={(e) => setSimulatedVoiceText(e.target.value)}
-                placeholder="یا متن فرمان صوتی را اینجا وارد و تست کنید..."
+                placeholder="ارسال سریع متن به حلقه صوتی..."
                 className="flex-1 rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
               />
               <button

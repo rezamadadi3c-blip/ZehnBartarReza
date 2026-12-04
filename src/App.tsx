@@ -13,6 +13,7 @@ import {
   LogOut,
   Flame,
   Download,
+  TrendingUp,
 } from 'lucide-react';
 import type { AppTab, DashboardData, UserProfile } from '../shared/types';
 import {
@@ -24,6 +25,7 @@ import {
 import { AuthScreen } from './components/AuthScreen';
 import { RezaAiStudioView } from './components/RezaAiStudioView';
 import { AutonomousAgentView } from './components/AutonomousAgentView';
+import { CryptoQuantView } from './components/CryptoQuantView';
 import { DashboardView } from './components/DashboardView';
 import { GamesHub } from './components/GamesHub';
 import { FocusLabView } from './components/FocusLabView';
@@ -49,6 +51,12 @@ const NAV_ITEMS: Array<{
     label: 'عامل هوشمند (خودمختار)',
     shortLabel: 'عامل',
     icon: Bot,
+  },
+  {
+    id: 'crypto',
+    label: 'تحلیل ارز دیجیتال و تبدیل',
+    shortLabel: 'رمزارز',
+    icon: TrendingUp,
   },
   {
     id: 'dashboard',
@@ -382,6 +390,12 @@ export const App: React.FC = () => {
               darkMode={darkMode}
             />
           )}
+          {activeTab === 'crypto' && (
+            <CryptoQuantView
+              darkMode={darkMode}
+              onOpenApprovalsGate={() => setActiveTab('agent')}
+            />
+          )}
           {activeTab === 'dashboard' && (
             <DashboardView
               data={dashboard}
@@ -432,7 +446,7 @@ export const App: React.FC = () => {
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-8 px-0.5 py-1.5 backdrop-blur-lg ${
+        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-9 px-0.5 py-1.5 backdrop-blur-lg ${
           darkMode
             ? 'bg-slate-950/95 border-slate-800'
             : 'bg-white/95 border-slate-200'

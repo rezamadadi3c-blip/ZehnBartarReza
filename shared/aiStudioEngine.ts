@@ -10,8 +10,10 @@ import type {
   AiReasoningStep,
   AiStudioHealthCheck,
   AiStudioState,
+  AttachmentAnalysisSummary,
   GoogleAppDeepLinks,
   RezaPersonalAiConfig,
+  SiteComparisonResult,
   TorProxyStatus,
   WebSearchCitation,
   WebSearchMode,
@@ -205,20 +207,17 @@ export function buildLocalRagCitations(
 
 export function createDefaultAiConfig(): RezaPersonalAiConfig {
   return {
-    ownerName: 'رضا',
+    ownerName: 'رضا مددی',
     customInstructions:
-      'پاسخ‌ها دقیق، ساختاریافته، فارسی روان و مهندسی‌شده باشند؛ برای کدها و ابزارها آرتیفکت تعاملی بساز و همیشه ترجیحات شخصی من را در حافظه پایدار نگه دار.',
+      'پاسخ‌ها دقیق، پیوسته، فارسی روان و مهندسی‌شده باشند؛ برای کدها و ابزارها آرتیفکت تعاملی بساز و همیشه ترجیحات شخصی من را در حافظه پایدار نگه دار.',
     voiceEnabled: true,
+    handsFreeMode: false,
     autoSpeakResponses: false,
     voiceLang: 'fa-IR',
     voiceRate: 1.05,
     voicePitch: 1.0,
-    preferredProvider: 'reza_hybrid_engine',
-    openaiApiKey: '',
-    anthropicApiKey: '',
-    geminiApiKey: '',
-    googleCseApiKey: '',
-    googleCseCx: '',
+    preferredProvider: 'cloudflare_workers_ai',
+    cloudWorkerUrl: 'https://zehn-bartar-reza.reza-madadi-3c.workers.dev',
     torSocksHost: '127.0.0.1',
     torSocksPort: 9050,
     approvedTorSessionUntil: null,
@@ -319,14 +318,39 @@ export function normalizeAndHealAiStudioState(
     torPort = 9050;
   }
 
+  const legacyRec = rawCfg as Record<string, unknown>;
+  if (
+    legacyRec.openaiApiKey ||
+    legacyRec.anthropicApiKey ||
+    legacyRec.geminiApiKey ||
+    legacyRec.googleCseApiKey
+  ) {
+    issuesDetected.push(
+      'کلیدهای محرمانه سمت کاربر پاکسازی شدند (کلیدها فقط در متغیرهای امن سرور/Worker نگهداری می‌شوند).'
+    );
+    repairedCount += 1;
+  }
+
   const config: RezaPersonalAiConfig = {
-    ...defaults.config,
-    ...rawCfg,
     ownerName: String(rawCfg.ownerName || ownerName).trim() || ownerName,
+    customInstructions:
+      String(rawCfg.customInstructions || defaults.config.customInstructions).trim() ||
+      defaults.config.customInstructions,
+    voiceEnabled:
+      rawCfg.voiceEnabled !== undefined ? Boolean(rawCfg.voiceEnabled) : true,
+    handsFreeMode: Boolean(rawCfg.handsFreeMode),
+    autoSpeakResponses: Boolean(rawCfg.autoSpeakResponses),
+    voiceLang: rawCfg.voiceLang === 'en-US' ? 'en-US' : 'fa-IR',
     voiceRate,
     voicePitch,
+    preferredProvider:
+      rawCfg.preferredProvider || defaults.config.preferredProvider,
+    cloudWorkerUrl:
+      String(rawCfg.cloudWorkerUrl || defaults.config.cloudWorkerUrl).trim() ||
+      defaults.config.cloudWorkerUrl,
     torSocksHost: String(rawCfg.torSocksHost || '127.0.0.1').trim() || '127.0.0.1',
     torSocksPort: torPort,
+    approvedTorSessionUntil: rawCfg.approvedTorSessionUntil || null,
   };
 
   let conversations: AiConversation[] = Array.isArray(raw?.conversations)
@@ -405,7 +429,7 @@ export function normalizeAndHealAiStudioState(
       conversations,
       activeConversationId: activeId,
       searchHistory: Array.isArray(raw?.searchHistory)
-        ? raw!.searchHistory.slice(0, 25)
+        ? raw!.searchHistory
         : [],
       lastHealthCheck: healthCheck,
     },
@@ -623,6 +647,8 @@ export interface ProcessAiTurnInput {
   personaMode?: AiPersonaMode;
   searchMode?: WebSearchMode;
   precomputedSearch?: WebSearchResponse | null;
+  attachmentSummary?: AttachmentAnalysisSummary | null;
+  siteComparison?: SiteComparisonResult | null;
   externalLlmReply?: { content: string; modelUsed: string } | null;
 }
 
@@ -682,6 +708,7 @@ export function processRezaAiChatTurn(
     role: 'user',
     content: prompt,
     voiceInput: Boolean(input.voiceInput),
+    attachmentSummary: input.attachmentSummary || undefined,
     modelUsed: 'owner-input',
     createdAt: now,
   };
@@ -728,7 +755,7 @@ export function processRezaAiChatTurn(
 
   if (input.precomputedSearch) {
     const sr = input.precomputedSearch;
-    studio.searchHistory = [sr, ...studio.searchHistory.slice(0, 24)];
+    studio.searchHistory = [sr, ...studio.searchHistory];
     citations = sr.results;
     googleLinks = sr.googleDirectLinks;
     torStatus = sr.torProxyStatus;
@@ -842,12 +869,20 @@ export function processRezaAiChatTurn(
       ? `\n\n### ✨ آرتیفکت تعاملی آماده شد\nپیش‌نمایش زنده **«${artifact.title}»** در پنل سمت چپ (بخش Artifacts) باز شده و قابل اجرا، ویرایش و دانلود است.`
       : '';
 
+    const attachmentNote = input.attachmentSummary
+      ? `\n\n### 📎 نتیجه تحلیل فایل / تصویر پیوست\n${input.attachmentSummary.aiAnalysis}`
+      : '';
+
+    const siteCompareNote = input.siteComparison
+      ? `\n\n### 🔍 مقایسه ساختاریافته سایت‌ها\n${input.siteComparison.verdictSummary}`
+      : '';
+
     const cognitiveInsight = `\n\n---\n📊 **اشراف زنده به وضعیت شناختی ${ownerName}:** امتیاز تجربه فعلی تو **${snap.xp} XP** است، امروز **${snap.todayFocusMinutes} دقیقه** تمرکز ثبت‌شده داری و **${snap.dueFlashcardsCount} کارت لایتنر** آماده مرور است.`;
 
     replyContent = `${greeting}بررسی جامع درخواست تو («**${prompt.slice(
       0,
       90
-    )}**») با ترکیب موتور استدلال عمیق و ابزارهای عملیاتی انجام شد:${memorySection}${citationNarrative}${missionNarrative}${artifactNote}${
+    )}**») با ترکیب موتور استدلال عمیق و ابزارهای عملیاتی انجام شد:${memorySection}${attachmentNote}${siteCompareNote}${citationNarrative}${missionNarrative}${artifactNote}${
       conv.personaMode === 'voice_companion'
         ? `\n\nخلاصه گفتاری: درخواستت با موفقیت پردازش شد و تمام جزئیات روی صفحه قابل مشاهده است.`
         : cognitiveInsight
@@ -866,6 +901,8 @@ export function processRezaAiChatTurn(
     role: 'assistant',
     content: replyContent,
     reasoningSteps,
+    attachmentSummary: input.attachmentSummary || undefined,
+    siteComparison: input.siteComparison || undefined,
     citations,
     googleLinks,
     torStatus,

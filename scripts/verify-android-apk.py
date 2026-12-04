@@ -12,6 +12,7 @@ Verifies:
 import base64
 import hashlib
 import json
+import re
 import struct
 import sys
 import zipfile
@@ -207,8 +208,8 @@ def main():
 
     assert apk.is_valid_APK(), "Androguard reports invalid APK"
     assert apk.get_package() == "ir.zehnbartar.app"
-    assert str(apk.get_androidversion_code()) == "3"
-    assert apk.get_androidversion_name() == "3.0.0"
+    assert str(apk.get_androidversion_code()) == "4"
+    assert apk.get_androidversion_name() == "4.0.0"
     assert str(apk.get_min_sdk_version()) == "24"
     assert str(apk.get_target_sdk_version()) == "34"
 
@@ -231,6 +232,13 @@ def main():
         v1_cert_sha == v2_info["certSha256"]
     ), "V1 and V2 X.509 certificates do not match"
 
+    # Security Audit: Ensure ZERO confidential API keys exist inside the APK bundle
+    leaked_secret = re.search(
+        r"(sk-proj-[A-Za-z0-9_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|AIzaSy[A-Za-z0-9_-]{30,})",
+        html,
+    )
+    assert leaked_secret is None, "SECURITY VIOLATION: Found leaked key in APK!"
+
     # Verify offline bundle contents inside APK
     required_markers = [
         "window.__ZEHNBARTAR_STANDALONE__ = true",
@@ -242,6 +250,12 @@ def main():
         "/api/agent/report",
         "/api/ai/chat",
         "/api/ai/search",
+        "/api/ai/analyze-attachment",
+        "/api/ai/compare-sites",
+        "/api/backup/google-drive",
+        "/api/modules",
+        "/api/crypto/overview",
+        "/api/crypto/tabdeal/live-order",
         "hybrid_tor_onion",
     ]
     for marker in required_markers:
@@ -254,6 +268,7 @@ def main():
         "package": apk.get_package(),
         "versionCode": int(apk.get_androidversion_code()),
         "versionName": apk.get_androidversion_name(),
+        "zeroSecretsAuditPassed": True,
         "alignedStoredEntries": aligned,
         "v1SignatureVerified": True,
         "v2SignatureVerified": True,

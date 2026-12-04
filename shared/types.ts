@@ -181,6 +181,9 @@ export type AgentToolName =
   | 'synthesize_and_verify_code'
   | 'web_intelligence_search'
   | 'gated_tor_network_search'
+  | 'gated_live_crypto_order'
+  | 'gated_module_install'
+  | 'gated_cloud_drive_backup'
   | 'gated_financial_transaction'
   | 'gated_security_rotation'
   | 'gated_sensitive_export'
@@ -403,6 +406,7 @@ export interface AgentSystemState {
 
 export type AppTab =
   | 'studio'
+  | 'crypto'
   | 'agent'
   | 'dashboard'
   | 'games'
@@ -486,11 +490,57 @@ export type AiPersonaMode =
   | 'chatgpt_reasoner'
   | 'voice_companion';
 
+export interface AttachmentAnalysisSummary {
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  category: 'image' | 'pdf' | 'csv' | 'json' | 'code_or_text' | 'audio' | 'binary';
+  dimensions?: { width: number; height: number; aspectRatio: string };
+  documentStats?: {
+    wordCount?: number;
+    lineCount?: number;
+    pageCount?: number;
+    csvRows?: number;
+    csvColumns?: string[];
+    numericColumnSummary?: Record<
+      string,
+      { min: number; max: number; mean: number }
+    >;
+    jsonTopKeys?: string[];
+  };
+  extractedPreview: string;
+  aiAnalysis: string;
+  analyzedAt: string;
+}
+
+export interface SiteInspectionItem {
+  url: string;
+  reachable: boolean;
+  statusCode: number;
+  latencyMs: number;
+  isHttps: boolean;
+  title: string;
+  description: string;
+  headingsCount: number;
+  linksCount: number;
+  wordCount: number;
+  securityHeaders: string[];
+  summaryExcerpt: string;
+}
+
+export interface SiteComparisonResult {
+  sites: SiteInspectionItem[];
+  verdictSummary: string;
+  comparedAt: string;
+}
+
 export interface AiChatMessage {
   id: string;
   role: 'user' | 'assistant' | 'system';
   content: string;
   voiceInput?: boolean;
+  attachmentSummary?: AttachmentAnalysisSummary;
+  siteComparison?: SiteComparisonResult;
   reasoningSteps?: AiReasoningStep[];
   citations?: WebSearchCitation[];
   googleLinks?: GoogleAppDeepLinks;
@@ -516,25 +566,33 @@ export interface AiConversation {
 }
 
 export type AiProviderChoice =
+  | 'cloudflare_workers_ai'
   | 'reza_hybrid_engine'
   | 'openai'
   | 'anthropic'
   | 'google_gemini';
 
+export interface ServerProviderStatus {
+  cloudflareWorkersAi: boolean;
+  openaiConfigured: boolean;
+  anthropicConfigured: boolean;
+  geminiConfigured: boolean;
+  googleCseConfigured: boolean;
+  tabdealApiConfigured: boolean;
+  googleDriveBackupConfigured: boolean;
+}
+
 export interface RezaPersonalAiConfig {
   ownerName: string;
   customInstructions: string;
   voiceEnabled: boolean;
+  handsFreeMode: boolean;
   autoSpeakResponses: boolean;
   voiceLang: 'fa-IR' | 'en-US';
   voiceRate: number;
   voicePitch: number;
   preferredProvider: AiProviderChoice;
-  openaiApiKey: string;
-  anthropicApiKey: string;
-  geminiApiKey: string;
-  googleCseApiKey: string;
-  googleCseCx: string;
+  cloudWorkerUrl: string;
   torSocksHost: string;
   torSocksPort: number;
   approvedTorSessionUntil: string | null;
@@ -554,4 +612,148 @@ export interface AiStudioState {
   searchHistory: WebSearchResponse[];
   lastHealthCheck: AiStudioHealthCheck | null;
 }
+
+// ========================================================
+// HOT-SWAPPABLE DYNAMIC MODULE REGISTRY (NO REINSTALL NEEDED)
+// ========================================================
+export interface DynamicCapabilityModule {
+  id: string;
+  slug: string;
+  name: string;
+  version: string;
+  category: 'productivity' | 'crypto' | 'cognitive' | 'automation' | 'custom';
+  description: string;
+  enabled: boolean;
+  triggerPattern: string;
+  actionScript: string;
+  runCount: number;
+  lastOutput: string | null;
+  lastUpdatedAt: string;
+}
+
+// ========================================================
+// CRYPTO MARKET ANALYSIS, BACKTESTING, PAPER TRADING & TABDEAL
+// ========================================================
+export type CryptoSymbol = 'BTCUSDT' | 'ETHUSDT' | 'SOLUSDT' | 'TONUSDT';
+
+export interface OhlcvCandle {
+  timestamp: number;
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number;
+}
+
+export interface TechnicalIndicatorsSnapshot {
+  lastPrice: number;
+  priceChange24hPercent: number;
+  tomanEstimate: number;
+  rsi14: number;
+  ema12: number;
+  ema26: number;
+  ema50: number;
+  macdLine: number;
+  macdSignal: number;
+  macdHistogram: number;
+  bollingerUpper: number;
+  bollingerMiddle: number;
+  bollingerLower: number;
+  atr14: number;
+  supportLevel: number;
+  resistanceLevel: number;
+  technicalSignal: 'strong_buy' | 'buy' | 'neutral' | 'sell' | 'strong_sell';
+}
+
+export interface FundamentalAndOnChainSnapshot {
+  symbol: CryptoSymbol;
+  projectName: string;
+  marketCapBillionUsd: number;
+  fdvBillionUsd: number;
+  mcapToFdvRatio: number;
+  annualInflationPercent: number;
+  nvtRatio: number;
+  mvrvZScore: number;
+  exchangeNetflowStatus: 'accumulation_outflow' | 'neutral' | 'distribution_inflow';
+  activeAddressesTrendPercent: number;
+  fundamentalScoreOutOf100: number;
+  onChainScoreOutOf100: number;
+  summaryFa: string;
+}
+
+export interface PositionRiskCalculation {
+  accountBalanceUsdt: number;
+  riskPercent: number;
+  maxRiskAmountUsdt: number;
+  entryPrice: number;
+  stopLossPrice: number;
+  takeProfitPrice: number;
+  positionSizeUnits: number;
+  positionValueUsdt: number;
+  stopDistancePercent: number;
+  rewardToRiskRatio: number;
+  kellySuggestedPercent: number;
+  riskWarning: string | null;
+}
+
+export interface BacktestTradeRecord {
+  entryIndex: number;
+  exitIndex: number;
+  entryPrice: number;
+  exitPrice: number;
+  netReturnPercent: number;
+}
+
+export interface StrategyBacktestReport {
+  symbol: CryptoSymbol;
+  strategy: 'rsi_mean_reversion' | 'ema_crossover';
+  candlesTested: number;
+  feePercentPerSide: number;
+  totalTrades: number;
+  winningTrades: number;
+  winRatePercent: number;
+  netReturnPercent: number;
+  maxDrawdownPercent: number;
+  profitFactor: number;
+  sharpeRatio: number;
+  finalEquityUsdt: number;
+  trades: BacktestTradeRecord[];
+}
+
+export interface PaperTradePosition {
+  id: string;
+  symbol: CryptoSymbol;
+  side: 'LONG' | 'SHORT';
+  entryPrice: number;
+  quantity: number;
+  stopLoss: number | null;
+  takeProfit: number | null;
+  status: 'OPEN' | 'CLOSED';
+  exitPrice: number | null;
+  realizedPnlUsdt: number | null;
+  openedAt: string;
+  closedAt: string | null;
+}
+
+export interface CryptoPortfolioState {
+  cashBalanceUsdt: number;
+  usdtIrtRate: number;
+  positions: PaperTradePosition[];
+  tabdealConnectionStatus: {
+    publicMarketApiAvailable: boolean;
+    privateAuthConfiguredOnServer: boolean;
+    liveTradingLockedByOwnerGate: true;
+  };
+}
+
+export interface FullSystemBackupBundle {
+  backupVersion: '4.0.0';
+  exportedAt: string;
+  ownerName: string;
+  agentState: AgentSystemState;
+  studioState: AiStudioState;
+  dynamicModules: DynamicCapabilityModule[];
+  cryptoPortfolio: CryptoPortfolioState;
+}
+
 

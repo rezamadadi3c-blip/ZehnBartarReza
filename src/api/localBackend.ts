@@ -5,12 +5,16 @@ import type {
   AiPersonaMode,
   AiStudioState,
   CognitiveRadar,
+  CryptoPortfolioState,
+  CryptoSymbol,
   DailyQuest,
   DailyTrendPoint,
   DashboardData,
   DiagnosticCheckType,
+  DynamicCapabilityModule,
   Flashcard,
   FocusSessionRecord,
+  FullSystemBackupBundle,
   GameScoreRecord,
   GameStatsSummary,
   GameType,
@@ -53,6 +57,24 @@ import {
   normalizeAndHealAiStudioState,
   processRezaAiChatTurn,
 } from '../../shared/aiStudioEngine';
+import { analyzeAttachmentPayload } from '../../shared/documentAnalyzer';
+import {
+  applyApprovedModuleInstall,
+  createStarterDynamicModules,
+  executeDynamicModule,
+  requestModuleInstallApproval,
+} from '../../shared/moduleRegistry';
+import {
+  calculatePositionRisk,
+  closePaperTradePosition,
+  computeTechnicalIndicators,
+  createDefaultCryptoPortfolio,
+  generateDeterministicCandles,
+  getFundamentalAndOnChainAnalysis,
+  openPaperTradePosition,
+  requestGatedLiveTabdealOrder,
+  runStrategyBacktest,
+} from '../../shared/cryptoEngine';
 
 const STORAGE_KEY = 'zehnbartar_android_db_v1';
 
@@ -129,6 +151,8 @@ interface LocalDbSchema {
   dailyActivity: StoredDailyActivity[];
   agentStates?: Record<string, AgentSystemState>;
   aiStudioStates?: Record<string, AiStudioState>;
+  dynamicModules?: Record<string, DynamicCapabilityModule[]>;
+  cryptoPortfolios?: Record<string, CryptoPortfolioState>;
   storageIndexes?: string[];
   securityKeys?: Record<string, { version: number; fingerprint: string; rotatedAt: string }>;
 }
@@ -1554,12 +1578,24 @@ export async function handleLocalApiRequest<T>(
       body.approved !== undefined
         ? Boolean(body.approved)
         : body.decision === 'approved';
-    const next = decideApproval(
-      getOrInitAgentState(db, currentUser.id),
-      host,
-      aid,
-      isApproved
-    );
+    const currentAgent = getOrInitAgentState(db, currentUser.id);
+    const targetApp = currentAgent.approvals.find((a) => a.id === aid);
+    const next = decideApproval(currentAgent, host, aid, isApproved);
+
+    if (
+      isApproved &&
+      targetApp?.tool === 'gated_module_install' &&
+      targetApp.payload
+    ) {
+      if (!db.dynamicModules) db.dynamicModules = {};
+      const key = String(currentUser.id);
+      const curMods = db.dynamicModules[key] || createStarterDynamicModules();
+      db.dynamicModules[key] = applyApprovedModuleInstall(
+        curMods,
+        targetApp.payload
+      ).modules;
+    }
+
     db.agentStates![String(currentUser.id)] = next;
     recordActivity(db, currentUser.id, { xp: 15 }, today);
     saveDb(db);
@@ -2059,7 +2095,7 @@ export async function handleLocalApiRequest<T>(
       studioState,
       agentState
     );
-    studioState.searchHistory = [search, ...studioState.searchHistory.slice(0, 24)];
+    studioState.searchHistory = [search, ...studioState.searchHistory];
     db.aiStudioStates![String(currentUser.id)] = studioState;
     db.agentStates![String(currentUser.id)] = agentState;
     saveDb(db);
@@ -2093,6 +2129,100 @@ export async function handleLocalApiRequest<T>(
       );
     }
 
+    // Optional Attachment Analysis (Images, PDF, CSV, JSON, Code)
+    let attachmentSummary = null;
+    if (body.attachment && body.attachment.fileName) {
+      let cloudVision: string | null = null;
+      if (
+        typeof fetch === 'function' &&
+        String(body.attachment.mimeType || '').startsWith('image/') &&
+        body.attachment.base64Data &&
+        studioState.config.cloudWorkerUrl
+      ) {
+        try {
+          const vCtrl = new AbortController();
+          const vt = setTimeout(() => vCtrl.abort(), 4500);
+          const vRes = await fetch(
+            `${studioState.config.cloudWorkerUrl.replace(/\/$/, '')}/api/cloud/vision`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                base64Image: body.attachment.base64Data,
+                prompt,
+              }),
+              signal: vCtrl.signal,
+            }
+          );
+          clearTimeout(vt);
+          if (vRes.ok) {
+            const vj = (await vRes.json()) as { analysis?: string };
+            cloudVision = vj.analysis || null;
+          }
+        } catch {
+          // Offline or vision endpoint unavailable — use binary header & local inspection
+        }
+      }
+
+      attachmentSummary = analyzeAttachmentPayload({
+        fileName: String(body.attachment.fileName),
+        mimeType: String(body.attachment.mimeType || ''),
+        base64Data: body.attachment.base64Data
+          ? String(body.attachment.base64Data)
+          : undefined,
+        textContent: body.attachment.textContent
+          ? String(body.attachment.textContent)
+          : undefined,
+        userPrompt: prompt,
+        cloudVisionAnalysis: cloudVision,
+      });
+    }
+
+    // Attempt live Cloud AI response via Cloudflare Worker (zehn-bartar-reza.reza-madadi-3c.workers.dev)
+    let cloudReply: { content: string; modelUsed: string } | null = null;
+    if (
+      typeof fetch === 'function' &&
+      studioState.config.preferredProvider === 'cloudflare_workers_ai' &&
+      studioState.config.cloudWorkerUrl
+    ) {
+      try {
+        const cCtrl = new AbortController();
+        const ct = setTimeout(() => cCtrl.abort(), 5000);
+        const activeConv = studioState.conversations.find(
+          (c) => c.id === (body.conversationId || studioState.activeConversationId)
+        );
+        const cRes = await fetch(
+          `${studioState.config.cloudWorkerUrl.replace(/\/$/, '')}/api/cloud/chat`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              prompt,
+              systemPrompt: `تو دستیار هوشمند اختصاصی «${studioState.config.ownerName}» هستی. ${studioState.config.customInstructions}`,
+              history: (activeConv?.messages || []).slice(-12),
+            }),
+            signal: cCtrl.signal,
+          }
+        );
+        clearTimeout(ct);
+        if (cRes.ok) {
+          const cj = (await cRes.json()) as {
+            ok?: boolean;
+            reply?: string;
+            modelUsed?: string;
+          };
+          if (cj.ok && cj.reply) {
+            cloudReply = {
+              content: cj.reply,
+              modelUsed: cj.modelUsed || 'Cloudflare Workers AI',
+            };
+          }
+        }
+      } catch {
+        // Offline or unreachable — seamlessly synthesize with Reza Hybrid Engine
+      }
+    }
+
     const turn = processRezaAiChatTurn({
       studioState,
       agentState,
@@ -2103,6 +2233,8 @@ export async function handleLocalApiRequest<T>(
       personaMode: body.personaMode,
       searchMode,
       precomputedSearch: searchRes,
+      attachmentSummary,
+      externalLlmReply: cloudReply,
     });
 
     db.aiStudioStates![String(currentUser.id)] = turn.studioState;
@@ -2146,6 +2278,365 @@ export async function handleLocalApiRequest<T>(
       agentState,
       report: buildAgentProgressReport(agentState, host),
       user: toUserProfile(db, currentUser),
+    } as unknown as T;
+  }
+
+  // Helper initializers for Dynamic Modules & Crypto Portfolio in LocalStorage
+  if (!db.dynamicModules) db.dynamicModules = {};
+  if (!db.cryptoPortfolios) db.cryptoPortfolios = {};
+
+  function getOrInitLocalModules(): DynamicCapabilityModule[] {
+    const key = String(currentUser!.id);
+    if (!db.dynamicModules![key]) {
+      db.dynamicModules![key] = createStarterDynamicModules();
+      saveDb(db);
+    }
+    return db.dynamicModules![key];
+  }
+
+  function getOrInitLocalCrypto(): CryptoPortfolioState {
+    const key = String(currentUser!.id);
+    if (!db.cryptoPortfolios![key]) {
+      db.cryptoPortfolios![key] = createDefaultCryptoPortfolio(false);
+      saveDb(db);
+    }
+    return db.cryptoPortfolios![key];
+  }
+
+  if (endpoint === '/api/ai/analyze-attachment' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    assertNotEmergencyStopped(agentState);
+    const summary = analyzeAttachmentPayload({
+      fileName: String(body.fileName || 'file'),
+      mimeType: String(body.mimeType || ''),
+      base64Data: body.base64Data ? String(body.base64Data) : undefined,
+      textContent: body.textContent ? String(body.textContent) : undefined,
+      userPrompt: body.prompt ? String(body.prompt) : undefined,
+    });
+    return { summary } as unknown as T;
+  }
+
+  if (endpoint === '/api/ai/compare-sites' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    assertNotEmergencyStopped(agentState);
+    const urls: string[] = Array.isArray(body.urls)
+      ? body.urls.map(String).filter(Boolean)
+      : [];
+    const sites = await Promise.all(
+      urls.map(async (rawUrl) => {
+        const target = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
+        const t0 = Date.now();
+        try {
+          const res = await fetch(target);
+          const txt = await res.text();
+          return {
+            url: target,
+            reachable: res.ok,
+            statusCode: res.status,
+            latencyMs: Math.max(1, Date.now() - t0),
+            isHttps: target.startsWith('https://'),
+            title: target,
+            description: '',
+            headingsCount: (txt.match(/<h[1-3]\b/gi) || []).length,
+            linksCount: (txt.match(/<a\s/gi) || []).length,
+            wordCount: txt.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length,
+            securityHeaders: [],
+            summaryExcerpt: txt.replace(/<[^>]+>/g, ' ').slice(0, 220),
+          };
+        } catch {
+          return {
+            url: target,
+            reachable: false,
+            statusCode: 0,
+            latencyMs: Math.max(1, Date.now() - t0),
+            isHttps: target.startsWith('https://'),
+            title: target,
+            description: 'بررسی از مرورگر محدود به سیاست CORS سایت مقصد است؛ روی سرور بدون محدودیت واکاوی می‌شود.',
+            headingsCount: 0,
+            linksCount: 0,
+            wordCount: 0,
+            securityHeaders: [],
+            summaryExcerpt: 'نیازمند بررسی سمت سرور به دلیل سیاست CORS دامنه مقصد.',
+          };
+        }
+      })
+    );
+    return {
+      comparison: {
+        sites,
+        verdictSummary: `بررسی ${sites.length} وب‌سایت انجام و جدول مقایسه آماده شد.`,
+        comparedAt: new Date().toISOString(),
+      },
+    } as unknown as T;
+  }
+
+  // Backup & Google Drive Sync
+  if (endpoint === '/api/backup/export' && method === 'GET') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const studioState = getOrInitStudioState(agentState);
+    const bundle: FullSystemBackupBundle = {
+      backupVersion: '4.0.0',
+      exportedAt: new Date().toISOString(),
+      ownerName: studioState.config.ownerName,
+      agentState,
+      studioState,
+      dynamicModules: getOrInitLocalModules(),
+      cryptoPortfolio: getOrInitLocalCrypto(),
+    };
+    return { bundle } as unknown as T;
+  }
+
+  if (endpoint === '/api/backup/import' && method === 'POST') {
+    const currentAgent = getOrInitAgentState(db, currentUser.id);
+    assertNotEmergencyStopped(currentAgent);
+    const bundle = body.bundle as Partial<FullSystemBackupBundle>;
+    const key = String(currentUser.id);
+    const nextAgent = bundle.agentState
+      ? normalizeAgentState(bundle.agentState)
+      : currentAgent;
+    const healedStudio = normalizeAndHealAiStudioState(
+      bundle.studioState,
+      bundle.ownerName || 'رضا مددی',
+      nextAgent
+    );
+    db.agentStates![key] = nextAgent;
+    db.aiStudioStates![key] = healedStudio.state;
+    if (Array.isArray(bundle.dynamicModules)) {
+      db.dynamicModules![key] = bundle.dynamicModules;
+    }
+    if (bundle.cryptoPortfolio) {
+      db.cryptoPortfolios![key] = bundle.cryptoPortfolio;
+    }
+    saveDb(db);
+    return {
+      restored: true,
+      studioState: healedStudio.state,
+      agentState: nextAgent,
+      report: buildAgentProgressReport(nextAgent, host),
+    } as unknown as T;
+  }
+
+  if (endpoint === '/api/backup/google-drive' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    assertNotEmergencyStopped(agentState);
+    const approved = agentState.memories.some(
+      (m) => m.key === 'owner_approved_gdrive_backup'
+    );
+    if (!approved && agentState.policy.requireApprovalSensitiveAccess) {
+      const maxId = agentState.approvals.reduce((m, a) => Math.max(m, a.id), 400);
+      const approval = {
+        id: maxId + 1,
+        missionId: null,
+        tool: 'gated_cloud_drive_backup' as const,
+        payload: { target: 'google_drive' },
+        title: 'درخواست مجوز مالک: ارسال پشتیبان کامل به Google Drive',
+        description:
+          'ارسال نسخه پشتیبان حافظه، گفتگوها و پورتفولیو به فضای ابری نیازمند تأیید مالک است.',
+        category: 'sensitive_access' as const,
+        impactLabel: 'انتقال داده به Google Drive مالک',
+        proposedAction: 'اشتراک/آپلود فایل ZehnBartarReza-Backup.json در Google Drive',
+        status: 'pending' as const,
+        createdAt: new Date().toISOString(),
+      };
+      agentState.approvals.unshift(approval);
+      db.agentStates![String(currentUser.id)] = agentState;
+      saveDb(db);
+      return {
+        status: 'awaiting_owner_approval',
+        approvalId: approval.id,
+        agentState,
+        report: buildAgentProgressReport(agentState, host),
+      } as unknown as T;
+    }
+
+    const studioState = getOrInitStudioState(agentState);
+    const bundle: FullSystemBackupBundle = {
+      backupVersion: '4.0.0',
+      exportedAt: new Date().toISOString(),
+      ownerName: studioState.config.ownerName,
+      agentState,
+      studioState,
+      dynamicModules: getOrInitLocalModules(),
+      cryptoPortfolio: getOrInitLocalCrypto(),
+    };
+    return {
+      status: 'ready_for_client_share',
+      message:
+        'مجوز مالک تأیید شد؛ فایل پشتیبان آماده ذخیره مستقیم در Google Drive گوشی شماست.',
+      bundle,
+    } as unknown as T;
+  }
+
+  // Hot-Swappable Dynamic Modules
+  if (endpoint === '/api/modules' && method === 'GET') {
+    return { modules: getOrInitLocalModules() } as unknown as T;
+  }
+
+  if (endpoint === '/api/modules/install' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const approval = requestModuleInstallApproval(agentState, {
+      slug: String(body.slug || '').trim(),
+      name: String(body.name || '').trim(),
+      version: String(body.version || '1.0.0'),
+      category: body.category || 'custom',
+      description: String(body.description || ''),
+      enabled: true,
+      triggerPattern: String(body.triggerPattern || body.slug || ''),
+      actionScript: String(body.actionScript || ''),
+    });
+    db.agentStates![String(currentUser.id)] = agentState;
+    saveDb(db);
+    return {
+      status: 'awaiting_owner_approval',
+      approvalId: approval.id,
+      agentState,
+      report: buildAgentProgressReport(agentState, host),
+    } as unknown as T;
+  }
+
+  const modToggleMatch = endpoint.match(/^\/api\/modules\/([^/]+)\/toggle$/);
+  if (modToggleMatch && method === 'POST') {
+    const mid = decodeURIComponent(modToggleMatch[1]);
+    const mods = getOrInitLocalModules();
+    const found = mods.find((m) => m.id === mid || m.slug === mid);
+    if (found) found.enabled = !found.enabled;
+    saveDb(db);
+    return { modules: mods } as unknown as T;
+  }
+
+  const modRunMatch = endpoint.match(/^\/api\/modules\/([^/]+)\/run$/);
+  if (modRunMatch && method === 'POST') {
+    const mid = decodeURIComponent(modRunMatch[1]);
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const mods = getOrInitLocalModules();
+    const { module, result } = executeDynamicModule(
+      mods,
+      agentState,
+      mid,
+      body.input || {}
+    );
+    db.agentStates![String(currentUser.id)] = agentState;
+    saveDb(db);
+    return {
+      module,
+      result,
+      modules: mods,
+      report: buildAgentProgressReport(agentState, host),
+    } as unknown as T;
+  }
+
+  // Crypto Quant, Backtest, Paper Trading & Tabdeal Gate
+  const cryptoOverviewMatch = endpoint.match(
+    /^\/api\/crypto\/overview(?:\?symbol=([A-Za-z]+))?$/
+  );
+  if (cryptoOverviewMatch && method === 'GET') {
+    const sym = (cryptoOverviewMatch[1]?.toUpperCase() ||
+      'BTCUSDT') as CryptoSymbol;
+    const portfolio = getOrInitLocalCrypto();
+    const candles = generateDeterministicCandles(sym, 120);
+    const technical = computeTechnicalIndicators(candles, portfolio.usdtIrtRate);
+    const fundamental = getFundamentalAndOnChainAnalysis(sym);
+    const backtest = runStrategyBacktest({
+      symbol: sym,
+      candles,
+      strategy: 'rsi_mean_reversion',
+    });
+    return {
+      symbol: sym,
+      candles: candles.slice(-48),
+      technical,
+      fundamental,
+      backtest,
+      portfolio,
+    } as unknown as T;
+  }
+
+  if (endpoint === '/api/crypto/risk' && method === 'POST') {
+    return {
+      riskCalculation: calculatePositionRisk({
+        accountBalanceUsdt: Number(body.accountBalanceUsdt) || 10000,
+        riskPercent: Number(body.riskPercent) || 1,
+        entryPrice: Number(body.entryPrice) || 96000,
+        stopLossPrice: Number(body.stopLossPrice) || 93500,
+        takeProfitPrice: Number(body.takeProfitPrice) || 102000,
+        estimatedWinRatePercent: Number(body.estimatedWinRatePercent) || 55,
+      }),
+    } as unknown as T;
+  }
+
+  if (endpoint === '/api/crypto/backtest' && method === 'POST') {
+    const sym = (String(body.symbol || 'BTCUSDT').toUpperCase() ||
+      'BTCUSDT') as CryptoSymbol;
+    const candles = generateDeterministicCandles(sym, 120);
+    return {
+      backtest: runStrategyBacktest({
+        symbol: sym,
+        candles,
+        strategy:
+          body.strategy === 'ema_crossover'
+            ? 'ema_crossover'
+            : 'rsi_mean_reversion',
+        initialEquityUsdt: Number(body.initialEquityUsdt) || 1000,
+        feePercentPerSide:
+          body.feePercentPerSide !== undefined
+            ? Number(body.feePercentPerSide)
+            : 0.25,
+      }),
+    } as unknown as T;
+  }
+
+  if (endpoint === '/api/crypto/paper/open' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const portfolio = getOrInitLocalCrypto();
+    const sym = (String(body.symbol || 'BTCUSDT').toUpperCase() ||
+      'BTCUSDT') as CryptoSymbol;
+    const position = openPaperTradePosition(portfolio, agentState, {
+      symbol: sym,
+      side: body.side === 'SHORT' ? 'SHORT' : 'LONG',
+      entryPrice: Number(body.entryPrice),
+      quantity: Number(body.quantity),
+      stopLoss: body.stopLoss ? Number(body.stopLoss) : null,
+      takeProfit: body.takeProfit ? Number(body.takeProfit) : null,
+    });
+    db.agentStates![String(currentUser.id)] = agentState;
+    saveDb(db);
+    return { position, portfolio } as unknown as T;
+  }
+
+  if (endpoint === '/api/crypto/paper/close' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const portfolio = getOrInitLocalCrypto();
+    const position = closePaperTradePosition(
+      portfolio,
+      agentState,
+      String(body.positionId || ''),
+      Number(body.exitPrice)
+    );
+    db.agentStates![String(currentUser.id)] = agentState;
+    saveDb(db);
+    return { position, portfolio } as unknown as T;
+  }
+
+  if (endpoint === '/api/crypto/tabdeal/live-order' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const sym = (String(body.symbol || 'BTCUSDT').toUpperCase() ||
+      'BTCUSDT') as CryptoSymbol;
+    const approval = requestGatedLiveTabdealOrder(agentState, {
+      symbol: sym,
+      side: body.side === 'SELL' ? 'SELL' : 'BUY',
+      quantity: Math.max(0.0001, Number(body.quantity) || 0.01),
+      limitPriceUsdt: Math.max(0.01, Number(body.limitPriceUsdt) || 96000),
+    });
+    db.agentStates![String(currentUser.id)] = agentState;
+    saveDb(db);
+    return {
+      status: 'blocked_until_owner_approval',
+      message:
+        'هیچ معامله واقعی بدون اجازه صریح مالک اجرا نمی‌شود. سفارش در دروازه مجوز مالک ثبت شد.',
+      approvalId: approval.id,
+      approval,
+      agentState,
+      report: buildAgentProgressReport(agentState, host),
     } as unknown as T;
   }
 

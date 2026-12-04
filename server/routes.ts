@@ -24,12 +24,16 @@ import type {
   AiPersonaMode,
   AiStudioState,
   CognitiveRadar,
+  CryptoPortfolioState,
+  CryptoSymbol,
   DailyQuest,
   DailyTrendPoint,
   DashboardData,
   DiagnosticCheckType,
+  DynamicCapabilityModule,
   Flashcard,
   FocusSessionRecord,
+  FullSystemBackupBundle,
   GameScoreRecord,
   GameStatsSummary,
   GameType,
@@ -70,7 +74,27 @@ import {
   type WebSearchTestOverrides,
   callOptionalExternalLlm,
   executeServerWebSearch,
+  getServerProviderStatus,
+  inspectAndCompareSites,
 } from './webSearch.js';
+import { analyzeAttachmentPayload } from '../shared/documentAnalyzer.js';
+import {
+  applyApprovedModuleInstall,
+  createStarterDynamicModules,
+  executeDynamicModule,
+  requestModuleInstallApproval,
+} from '../shared/moduleRegistry.js';
+import {
+  calculatePositionRisk,
+  closePaperTradePosition,
+  computeTechnicalIndicators,
+  createDefaultCryptoPortfolio,
+  generateDeterministicCandles,
+  getFundamentalAndOnChainAnalysis,
+  openPaperTradePosition,
+  requestGatedLiveTabdealOrder,
+  runStrategyBacktest,
+} from '../shared/cryptoEngine.js';
 
 const VALID_GAMES: GameType[] = [
   'memory_matrix',
@@ -1752,12 +1776,26 @@ export function createApiRouter(options?: {
           : req.body?.decision === 'approved';
       try {
         const host = createSqliteAgentHost(userId);
-        const next = decideApproval(
-          loadUserAgentState(userId),
-          host,
-          approvalId,
-          approved
+        const currentState = loadUserAgentState(userId);
+        const targetApproval = currentState.approvals.find(
+          (a) => a.id === approvalId
         );
+        const next = decideApproval(currentState, host, approvalId, approved);
+
+        // If owner approved a dynamic hot-swappable module install/update, persist it immediately
+        if (
+          approved &&
+          targetApproval?.tool === 'gated_module_install' &&
+          targetApproval.payload
+        ) {
+          const mods = loadUserDynamicModules(userId);
+          const applied = applyApprovedModuleInstall(
+            mods,
+            targetApproval.payload
+          );
+          saveUserDynamicModules(userId, applied.modules);
+        }
+
         saveUserAgentState(userId, next);
         recordDailyActivity(db, userId, { xp: 15 });
         res.json({
@@ -2141,6 +2179,80 @@ export function createApiRouter(options?: {
     ).run(userId, JSON.stringify(studio));
   }
 
+  function loadUserDynamicModules(userId: number): DynamicCapabilityModule[] {
+    const db = getDb();
+    const row = db
+      .prepare(
+        `SELECT modules_json FROM dynamic_modules_states WHERE user_id = ?`
+      )
+      .get(userId) as { modules_json: string } | undefined;
+    if (!row) {
+      const starter = createStarterDynamicModules();
+      saveUserDynamicModules(userId, starter);
+      return starter;
+    }
+    try {
+      const parsed = JSON.parse(row.modules_json);
+      return Array.isArray(parsed) ? parsed : createStarterDynamicModules();
+    } catch {
+      return createStarterDynamicModules();
+    }
+  }
+
+  function saveUserDynamicModules(
+    userId: number,
+    modules: DynamicCapabilityModule[]
+  ): void {
+    const db = getDb();
+    db.prepare(
+      `INSERT INTO dynamic_modules_states (user_id, modules_json, updated_at)
+       VALUES (?, ?, datetime('now'))
+       ON CONFLICT(user_id) DO UPDATE SET
+         modules_json = excluded.modules_json,
+         updated_at = datetime('now')`
+    ).run(userId, JSON.stringify(modules));
+  }
+
+  function loadUserCryptoPortfolio(userId: number): CryptoPortfolioState {
+    const db = getDb();
+    const privOk = getServerProviderStatus().tabdealApiConfigured;
+    const row = db
+      .prepare(
+        `SELECT portfolio_json FROM crypto_portfolio_states WHERE user_id = ?`
+      )
+      .get(userId) as { portfolio_json: string } | undefined;
+    if (!row) {
+      const fresh = createDefaultCryptoPortfolio(privOk);
+      saveUserCryptoPortfolio(userId, fresh);
+      return fresh;
+    }
+    try {
+      const parsed = JSON.parse(row.portfolio_json) as CryptoPortfolioState;
+      parsed.tabdealConnectionStatus = {
+        publicMarketApiAvailable: true,
+        privateAuthConfiguredOnServer: privOk,
+        liveTradingLockedByOwnerGate: true,
+      };
+      return parsed;
+    } catch {
+      return createDefaultCryptoPortfolio(privOk);
+    }
+  }
+
+  function saveUserCryptoPortfolio(
+    userId: number,
+    portfolio: CryptoPortfolioState
+  ): void {
+    const db = getDb();
+    db.prepare(
+      `INSERT INTO crypto_portfolio_states (user_id, portfolio_json, updated_at)
+       VALUES (?, ?, datetime('now'))
+       ON CONFLICT(user_id) DO UPDATE SET
+         portfolio_json = excluded.portfolio_json,
+         updated_at = datetime('now')`
+    ).run(userId, JSON.stringify(portfolio));
+  }
+
   router.get('/ai/state', requireAuth, (req: AuthenticatedRequest, res) => {
     const userId = req.user!.userId;
     const host = createSqliteAgentHost(userId);
@@ -2150,6 +2262,8 @@ export function createApiRouter(options?: {
     res.json({
       studioState,
       agentState,
+      providerStatus: getServerProviderStatus(),
+      dynamicModules: loadUserDynamicModules(userId),
       report: buildAgentProgressReport(agentState, host),
     });
   });
@@ -2319,10 +2433,7 @@ export function createApiRouter(options?: {
           overrides: options?.searchOverrides,
         });
 
-        studioState.searchHistory = [
-          search,
-          ...studioState.searchHistory.slice(0, 24),
-        ];
+        studioState.searchHistory = [search, ...studioState.searchHistory];
         saveUserAiStudioState(userId, studioState);
         saveUserAgentState(userId, agentState);
 
@@ -2375,9 +2486,48 @@ export function createApiRouter(options?: {
           });
         }
 
+        // Optional Multimodal File/Image/Document Attachment Analysis
+        let attachmentSummary = null;
+        if (req.body?.attachment && req.body.attachment.fileName) {
+          attachmentSummary = analyzeAttachmentPayload({
+            fileName: String(req.body.attachment.fileName),
+            mimeType: String(req.body.attachment.mimeType || ''),
+            base64Data: req.body.attachment.base64Data
+              ? String(req.body.attachment.base64Data)
+              : undefined,
+            textContent: req.body.attachment.textContent
+              ? String(req.body.attachment.textContent)
+              : undefined,
+            userPrompt: prompt,
+          });
+        }
+
+        // Optional Automatic Multi-Site Comparison when 2+ URLs appear with comparison intent
+        const extractedUrls = prompt.match(/https?:\/\/[^\s"'<>]+/gi) || [];
+        let siteComparison = null;
+        if (
+          extractedUrls.length >= 2 ||
+          (Array.isArray(req.body?.compareUrls) &&
+            req.body.compareUrls.length >= 1)
+        ) {
+          const urlsToInspect = Array.isArray(req.body?.compareUrls)
+            ? req.body.compareUrls.map(String)
+            : extractedUrls;
+          siteComparison = await inspectAndCompareSites(
+            urlsToInspect,
+            agentState
+          );
+        }
+
+        const activeConv = studioState.conversations.find(
+          (c) =>
+            c.id === (req.body?.conversationId || studioState.activeConversationId)
+        );
+
         const externalLlmReply = await callOptionalExternalLlm({
           config: studioState.config,
           prompt,
+          conversationMessages: activeConv?.messages,
           searchContext: searchRes,
         });
 
@@ -2393,6 +2543,8 @@ export function createApiRouter(options?: {
           personaMode: req.body?.personaMode,
           searchMode,
           precomputedSearch: searchRes,
+          attachmentSummary,
+          siteComparison,
           externalLlmReply,
         });
 
@@ -2465,6 +2617,504 @@ export function createApiRouter(options?: {
       sendAgentError(res, err);
     }
   });
+
+  // Multimodal File / Image / PDF / CSV / JSON Standalone Analysis Route
+  router.post(
+    '/ai/analyze-attachment',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      try {
+        const agentState = loadUserAgentState(userId);
+        assertNotEmergencyStopped(agentState);
+        const fileName = String(req.body?.fileName || '').trim();
+        if (!fileName) {
+          res.status(400).json({ error: 'نام فایل الزامی است.' });
+          return;
+        }
+        const summary = analyzeAttachmentPayload({
+          fileName,
+          mimeType: String(req.body?.mimeType || ''),
+          base64Data: req.body?.base64Data ? String(req.body.base64Data) : undefined,
+          textContent: req.body?.textContent ? String(req.body.textContent) : undefined,
+          userPrompt: req.body?.prompt ? String(req.body.prompt) : undefined,
+        });
+        res.json({ summary, analysis: summary });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  // Website Inspection & Multi-Site Comparison Route
+  router.post(
+    '/ai/compare-sites',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      try {
+        const agentState = loadUserAgentState(userId);
+        const urls = Array.isArray(req.body?.urls)
+          ? req.body.urls.map(String).filter(Boolean)
+          : [];
+        if (urls.length === 0) {
+          res.status(400).json({ error: 'حداقل یک آدرس وب‌سایت وارد کنید.' });
+          return;
+        }
+        const comparison = await inspectAndCompareSites(urls, agentState);
+        res.json({ comparison });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  // ========================================================
+  // PERSISTENT CLOUD BACKUP, RESTORE & GOOGLE DRIVE SYNC
+  // ========================================================
+  router.get('/backup/export', requireAuth, (req: AuthenticatedRequest, res) => {
+    const userId = req.user!.userId;
+    const agentState = loadUserAgentState(userId);
+    const studioState = loadUserAiStudioState(userId, agentState);
+    const bundle: FullSystemBackupBundle = {
+      backupVersion: '4.0.0',
+      exportedAt: new Date().toISOString(),
+      ownerName: studioState.config.ownerName,
+      agentState,
+      studioState,
+      dynamicModules: loadUserDynamicModules(userId),
+      cryptoPortfolio: loadUserCryptoPortfolio(userId),
+    };
+    res.json({ bundle });
+  });
+
+  router.post('/backup/import', requireAuth, (req: AuthenticatedRequest, res) => {
+    const userId = req.user!.userId;
+    try {
+      const currentAgent = loadUserAgentState(userId);
+      assertNotEmergencyStopped(currentAgent);
+      const bundle = req.body?.bundle as Partial<FullSystemBackupBundle> | undefined;
+      if (!bundle || typeof bundle !== 'object') {
+        res.status(400).json({ error: 'ساختار فایل پشتیبان نامعتبر است.' });
+        return;
+      }
+
+      const nextAgent = bundle.agentState
+        ? normalizeAgentState(bundle.agentState)
+        : currentAgent;
+      const healedStudio = normalizeAndHealAiStudioState(
+        bundle.studioState,
+        bundle.ownerName || 'رضا مددی',
+        nextAgent
+      );
+
+      saveUserAgentState(userId, nextAgent);
+      saveUserAiStudioState(userId, healedStudio.state);
+      if (Array.isArray(bundle.dynamicModules)) {
+        saveUserDynamicModules(userId, bundle.dynamicModules);
+      }
+      if (bundle.cryptoPortfolio) {
+        saveUserCryptoPortfolio(userId, bundle.cryptoPortfolio);
+      }
+
+      const host = createSqliteAgentHost(userId);
+      res.json({
+        restored: true,
+        studioState: healedStudio.state,
+        agentState: nextAgent,
+        report: buildAgentProgressReport(nextAgent, host),
+      });
+    } catch (err) {
+      sendAgentError(res, err);
+    }
+  });
+
+  router.post(
+    '/backup/google-drive',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      try {
+        const host = createSqliteAgentHost(userId);
+        const agentState = loadUserAgentState(userId);
+        assertNotEmergencyStopped(agentState);
+
+        const isApproved = agentState.memories.some(
+          (m) => m.key === 'owner_approved_gdrive_backup'
+        );
+        if (!isApproved && agentState.policy.requireApprovalSensitiveAccess) {
+          const maxId = agentState.approvals.reduce(
+            (m, a) => Math.max(m, a.id),
+            400
+          );
+          const approval = {
+            id: maxId + 1,
+            missionId: null,
+            tool: 'gated_cloud_drive_backup' as const,
+            payload: { target: 'google_drive' },
+            title: 'درخواست مجوز مالک: ارسال پشتیبان کامل به Google Drive',
+            description:
+              'ارسال نسخه پشتیبان حافظه، گفتگوها و پورتفولیو به فضای ابری خارجی نیازمند تأیید صریح مالک است.',
+            category: 'sensitive_access' as const,
+            impactLabel: 'انتقال داده به Google Drive مالک',
+            proposedAction: 'آپلود فایل ZehnBartarReza-Backup.json در Google Drive',
+            status: 'pending' as const,
+            createdAt: new Date().toISOString(),
+          };
+          agentState.approvals.unshift(approval);
+          saveUserAgentState(userId, agentState);
+          res.status(202).json({
+            status: 'awaiting_owner_approval',
+            approvalId: approval.id,
+            agentState,
+            report: buildAgentProgressReport(agentState, host),
+          });
+          return;
+        }
+
+        const studioState = loadUserAiStudioState(userId, agentState);
+        const bundle: FullSystemBackupBundle = {
+          backupVersion: '4.0.0',
+          exportedAt: new Date().toISOString(),
+          ownerName: studioState.config.ownerName,
+          agentState,
+          studioState,
+          dynamicModules: loadUserDynamicModules(userId),
+          cryptoPortfolio: loadUserCryptoPortfolio(userId),
+        };
+
+        const gdriveToken = process.env.GOOGLE_DRIVE_ACCESS_TOKEN?.trim();
+        if (!gdriveToken) {
+          res.json({
+            status: 'ready_for_client_share',
+            message:
+              'مجوز مالک تأیید شد. بسته پشتیبان تولید گردید و آماده ذخیره مستقیم در اپلیکیشن Google Drive دستگاه شماست.',
+            bundle,
+          });
+          return;
+        }
+
+        const metadata = {
+          name: `ZehnBartarReza-Backup-${new Date().toISOString().slice(0, 10)}.json`,
+          mimeType: 'application/json',
+        };
+        const boundary = 'zehnbartar_drive_boundary';
+        const multipartBody =
+          `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+          JSON.stringify(metadata) +
+          `\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n` +
+          JSON.stringify(bundle, null, 2) +
+          `\r\n--${boundary}--`;
+
+        const upRes = await fetch(
+          'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${gdriveToken}`,
+              'Content-Type': `multipart/related; boundary=${boundary}`,
+            },
+            body: multipartBody,
+          }
+        );
+
+        if (!upRes.ok) {
+          res.json({
+            status: 'ready_for_client_share',
+            message: 'بسته پشتیبان آماده ذخیره مستقیم در Google Drive دستگاه است.',
+            bundle,
+          });
+          return;
+        }
+
+        const fileInfo = (await upRes.json()) as { id?: string; name?: string };
+        res.json({
+          status: 'uploaded_to_google_drive',
+          driveFileId: fileInfo.id,
+          driveFileName: fileInfo.name,
+          bundle,
+        });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  // ========================================================
+  // HOT-SWAPPABLE DYNAMIC MODULE REGISTRY (/api/modules/*)
+  // ========================================================
+  router.get('/modules', requireAuth, (req: AuthenticatedRequest, res) => {
+    const userId = req.user!.userId;
+    res.json({ modules: loadUserDynamicModules(userId) });
+  });
+
+  router.post(
+    '/modules/install',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      try {
+        const host = createSqliteAgentHost(userId);
+        const agentState = loadUserAgentState(userId);
+        const slug = String(req.body?.slug || '').trim();
+        const name = String(req.body?.name || '').trim();
+        const actionScript = String(req.body?.actionScript || '').trim();
+
+        if (!slug || !name || !actionScript) {
+          res
+            .status(400)
+            .json({ error: 'شناسه (slug)، نام و اسکریپت ماژول الزامی است.' });
+          return;
+        }
+
+        const approval = requestModuleInstallApproval(agentState, {
+          slug,
+          name,
+          version: String(req.body?.version || '1.0.0'),
+          category: req.body?.category || 'custom',
+          description: String(req.body?.description || ''),
+          enabled: true,
+          triggerPattern: String(req.body?.triggerPattern || slug),
+          actionScript,
+        });
+        saveUserAgentState(userId, agentState);
+
+        res.status(202).json({
+          status: 'awaiting_owner_approval',
+          approvalId: approval.id,
+          agentState,
+          report: buildAgentProgressReport(agentState, host),
+        });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  router.post(
+    '/modules/:id/toggle',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      const modId = String(req.params.id);
+      const mods = loadUserDynamicModules(userId);
+      const found = mods.find((m) => m.id === modId || m.slug === modId);
+      if (found) {
+        found.enabled = !found.enabled;
+        found.lastUpdatedAt = new Date().toISOString();
+        saveUserDynamicModules(userId, mods);
+      }
+      res.json({ modules: mods });
+    }
+  );
+
+  router.post(
+    '/modules/:id/run',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      const modId = String(req.params.id);
+      try {
+        const host = createSqliteAgentHost(userId);
+        const agentState = loadUserAgentState(userId);
+        const mods = loadUserDynamicModules(userId);
+        const { module, result } = executeDynamicModule(
+          mods,
+          agentState,
+          modId,
+          req.body?.input || {}
+        );
+        saveUserDynamicModules(userId, mods);
+        saveUserAgentState(userId, agentState);
+        res.json({
+          module,
+          result,
+          modules: mods,
+          report: buildAgentProgressReport(agentState, host),
+        });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  // ========================================================
+  // CRYPTO QUANT, BACKTEST, PAPER TRADING & TABDEAL GATE
+  // ========================================================
+  const VALID_CRYPTO_SYMBOLS: CryptoSymbol[] = [
+    'BTCUSDT',
+    'ETHUSDT',
+    'SOLUSDT',
+    'TONUSDT',
+  ];
+
+  router.get(
+    '/crypto/overview',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      const rawSym = String(req.query?.symbol || 'BTCUSDT').toUpperCase();
+      const symbol: CryptoSymbol = VALID_CRYPTO_SYMBOLS.includes(
+        rawSym as CryptoSymbol
+      )
+        ? (rawSym as CryptoSymbol)
+        : 'BTCUSDT';
+
+      const portfolio = loadUserCryptoPortfolio(userId);
+      const candles = generateDeterministicCandles(symbol, 120);
+      const technical = computeTechnicalIndicators(candles, portfolio.usdtIrtRate);
+      const fundamental = getFundamentalAndOnChainAnalysis(symbol);
+      const backtest = runStrategyBacktest({
+        symbol,
+        candles,
+        strategy: 'rsi_mean_reversion',
+      });
+
+      res.json({
+        symbol,
+        candles: candles.slice(-48),
+        technical,
+        fundamental,
+        backtest,
+        portfolio,
+      });
+    }
+  );
+
+  router.post('/crypto/risk', requireAuth, (req: AuthenticatedRequest, res) => {
+    const calc = calculatePositionRisk({
+      accountBalanceUsdt: Number(req.body?.accountBalanceUsdt) || 10000,
+      riskPercent: Number(req.body?.riskPercent) || 1,
+      entryPrice: Number(req.body?.entryPrice) || 96000,
+      stopLossPrice: Number(req.body?.stopLossPrice) || 93500,
+      takeProfitPrice: Number(req.body?.takeProfitPrice) || 102000,
+      estimatedWinRatePercent: Number(req.body?.estimatedWinRatePercent) || 55,
+    });
+    res.json({ riskCalculation: calc });
+  });
+
+  router.post(
+    '/crypto/backtest',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const rawSym = String(req.body?.symbol || 'BTCUSDT').toUpperCase();
+      const symbol: CryptoSymbol = VALID_CRYPTO_SYMBOLS.includes(
+        rawSym as CryptoSymbol
+      )
+        ? (rawSym as CryptoSymbol)
+        : 'BTCUSDT';
+      const strategy =
+        req.body?.strategy === 'ema_crossover'
+          ? 'ema_crossover'
+          : 'rsi_mean_reversion';
+      const candles = generateDeterministicCandles(symbol, 120);
+      const backtest = runStrategyBacktest({
+        symbol,
+        candles,
+        strategy,
+        initialEquityUsdt: Number(req.body?.initialEquityUsdt) || 1000,
+        feePercentPerSide:
+          req.body?.feePercentPerSide !== undefined
+            ? Number(req.body.feePercentPerSide)
+            : 0.25,
+      });
+      res.json({ backtest });
+    }
+  );
+
+  router.post(
+    '/crypto/paper/open',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      try {
+        const agentState = loadUserAgentState(userId);
+        const portfolio = loadUserCryptoPortfolio(userId);
+        const rawSym = String(req.body?.symbol || 'BTCUSDT').toUpperCase();
+        const symbol: CryptoSymbol = VALID_CRYPTO_SYMBOLS.includes(
+          rawSym as CryptoSymbol
+        )
+          ? (rawSym as CryptoSymbol)
+          : 'BTCUSDT';
+
+        const position = openPaperTradePosition(portfolio, agentState, {
+          symbol,
+          side: req.body?.side === 'SHORT' ? 'SHORT' : 'LONG',
+          entryPrice: Number(req.body?.entryPrice),
+          quantity: Number(req.body?.quantity),
+          stopLoss: req.body?.stopLoss ? Number(req.body.stopLoss) : null,
+          takeProfit: req.body?.takeProfit ? Number(req.body.takeProfit) : null,
+        });
+
+        saveUserCryptoPortfolio(userId, portfolio);
+        saveUserAgentState(userId, agentState);
+        res.status(201).json({ position, portfolio });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  router.post(
+    '/crypto/paper/close',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      try {
+        const agentState = loadUserAgentState(userId);
+        const portfolio = loadUserCryptoPortfolio(userId);
+        const position = closePaperTradePosition(
+          portfolio,
+          agentState,
+          String(req.body?.positionId || ''),
+          Number(req.body?.exitPrice)
+        );
+        saveUserCryptoPortfolio(userId, portfolio);
+        saveUserAgentState(userId, agentState);
+        res.json({ position, portfolio });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  router.post(
+    '/crypto/tabdeal/live-order',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      try {
+        const host = createSqliteAgentHost(userId);
+        const agentState = loadUserAgentState(userId);
+        const rawSym = String(req.body?.symbol || 'BTCUSDT').toUpperCase();
+        const symbol: CryptoSymbol = VALID_CRYPTO_SYMBOLS.includes(
+          rawSym as CryptoSymbol
+        )
+          ? (rawSym as CryptoSymbol)
+          : 'BTCUSDT';
+
+        const approval = requestGatedLiveTabdealOrder(agentState, {
+          symbol,
+          side: req.body?.side === 'SELL' ? 'SELL' : 'BUY',
+          quantity: Math.max(0.0001, Number(req.body?.quantity) || 0.01),
+          limitPriceUsdt: Math.max(0.01, Number(req.body?.limitPriceUsdt) || 96000),
+        });
+        saveUserAgentState(userId, agentState);
+
+        res.status(202).json({
+          status: 'blocked_until_owner_approval',
+          message:
+            'هیچ معامله واقعی بدون اجازه صریح مالک اجرا نمی‌شود. سفارش در دروازه مجوز مالک ثبت شد.',
+          approvalId: approval.id,
+          approval,
+          agentState,
+          report: buildAgentProgressReport(agentState, host),
+        });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
 
   return router;
 }

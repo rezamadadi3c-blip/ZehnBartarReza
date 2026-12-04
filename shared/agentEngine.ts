@@ -1239,6 +1239,47 @@ function executeGatedActionAfterOwnerApproval(
   const now = new Date().toISOString();
   const payload = approval.payload || {};
 
+  if (approval.tool === 'gated_live_crypto_order') {
+    const sym = String(payload.symbol || 'BTCUSDT');
+    const side = String(payload.side || 'BUY');
+    const totalUsdt = Number(payload.totalUsdt) || 0;
+    const entry = {
+      id: `TABDEAL-APPROVED-${Date.now()}`,
+      amountToman: Math.round(totalUsdt * 68500),
+      description: `مجوز مالک برای سفارش واقعی صرافی تبدیل: ${side} ${sym} (${totalUsdt} USDT)`,
+      approvedAt: now,
+    };
+    state.telemetry.approvedFinancialLedger.unshift(entry);
+    state.telemetry.realDbMutationsCount += 1;
+    return `سفارش ${side} ${sym} (${totalUsdt} USDT) توسط مالک تأیید و با شناسه ${entry.id} در دفتر مجوزهای صرافی تبدیل ثبت شد.`;
+  }
+
+  if (approval.tool === 'gated_module_install') {
+    const slug = String(payload.slug || 'custom-module');
+    const version = String(payload.version || '1.0.0');
+    upsertAgentMemory(state, {
+      key: `approved_module_${slug}`,
+      category: 'execution_fact',
+      content: `ماژول پویا «${slug}» نسخه v${version} با تأیید امنیتی مالک نصب/به‌روزرسانی شد.`,
+      importance: 4,
+      source: 'مرکز مدیریت ماژول‌ها',
+    });
+    state.telemetry.realDbMutationsCount += 1;
+    return `نصب گرم ماژول «${slug}» (نسخه v${version}) با مجوز مالک تأیید و فعال گردید.`;
+  }
+
+  if (approval.tool === 'gated_cloud_drive_backup') {
+    upsertAgentMemory(state, {
+      key: 'owner_approved_gdrive_backup',
+      category: 'execution_fact',
+      content: `پشتیبان‌گیری ابری رمزنگاری/ساختاریافته Google Drive در تاریخ ${now} با تأیید مالک مجاز شد.`,
+      importance: 4,
+      source: 'پشتیبان‌گیری ابری',
+    });
+    state.telemetry.realDbMutationsCount += 1;
+    return `مجوز ارسال نسخه پشتیبان به Google Drive توسط مالک صادر و ثبت شد.`;
+  }
+
   if (
     approval.tool === 'gated_financial_transaction' ||
     approval.category === 'financial'
