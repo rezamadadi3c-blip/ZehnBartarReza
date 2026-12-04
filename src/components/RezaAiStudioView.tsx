@@ -32,6 +32,7 @@ import {
   Paperclip,
   CloudUpload,
   Blocks,
+  FileText,
   X,
 } from 'lucide-react';
 import type {
@@ -129,9 +130,16 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     Record<string, boolean>
   >({});
 
-  // Drawers: Settings, Dynamic Modules, Backup
+  // Drawers: Settings, Dynamic Modules, Site Comparison, Direct Paste
   const [showSettings, setShowSettings] = useState(false);
   const [showModulesPanel, setShowModulesPanel] = useState(false);
+  const [showComparePanel, setShowComparePanel] = useState(false);
+  const [compareUrl1, setCompareUrl1] = useState('https://fa.wikipedia.org');
+  const [compareUrl2, setCompareUrl2] = useState('https://github.com');
+  const [showPasteModal, setShowPasteModal] = useState(false);
+  const [pasteFileName, setPasteFileName] = useState('data.csv');
+  const [pasteTextContent, setPasteTextContent] = useState('');
+  const [cloudWorkerOnline, setCloudWorkerOnline] = useState<boolean>(false);
   const [torProbeStatus, setTorProbeStatus] = useState<TorProxyStatus | null>(null);
   const [probingTor, setProbingTor] = useState(false);
 
@@ -153,6 +161,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
   const [simulatedVoiceText, setSimulatedVoiceText] = useState('');
 
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const handsFreeRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
@@ -189,6 +198,19 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
       );
       if (activeConv) {
         setPersonaMode(activeConv.personaMode);
+      }
+      // Probe live Cloud Worker health asynchronously
+      const workerBase = data.studioState.config.cloudWorkerUrl?.replace(
+        /\/$/,
+        ''
+      );
+      if (workerBase && typeof fetch === 'function') {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 3000);
+        fetch(`${workerBase}/api/health`, { signal: ctrl.signal })
+          .then((r) => setCloudWorkerOnline(r.ok))
+          .catch(() => setCloudWorkerOnline(false))
+          .finally(() => clearTimeout(t));
       }
       setErrorBanner(null);
     } catch (err) {
@@ -377,9 +399,15 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     ]
   );
 
-  const toggleVoiceListening = useCallback(() => {
+  const toggleVoiceListening = useCallback(async () => {
     if (isListening) {
       recognitionRef.current?.stop();
+      if (
+        mediaRecorderRef.current &&
+        mediaRecorderRef.current.state !== 'inactive'
+      ) {
+        mediaRecorderRef.current.stop();
+      }
       setIsListening(false);
       return;
     }
@@ -387,9 +415,70 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
     stopAllSpeech();
     const SpeechRec = getBrowserSpeechRecognition();
     if (!SpeechRec) {
-      showToast(
-        'مرورگر فعلی WebSpeech مستقیم ندارد؛ از کادر فرمان صوتی در پنجره مکالمه استفاده کنید.'
-      );
+      // Fallback for Android WebView: capture real audio via MediaRecorder -> Cloud Whisper STT
+      if (
+        typeof navigator !== 'undefined' &&
+        navigator.mediaDevices?.getUserMedia &&
+        typeof MediaRecorder !== 'undefined'
+      ) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: true,
+          });
+          const recorder = new MediaRecorder(stream);
+          const chunks: BlobPart[] = [];
+          recorder.ondataavailable = (ev) => {
+            if (ev.data.size > 0) chunks.push(ev.data);
+          };
+          recorder.onstop = async () => {
+            stream.getTracks().forEach((tr) => tr.stop());
+            setIsListening(false);
+            setInterimTranscript('');
+            const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+            const reader = new FileReader();
+            reader.onload = async () => {
+              const base64Audio = String(reader.result || '');
+              const workerBase = (
+                studioState?.config.cloudWorkerUrl ||
+                'https://zehn-bartar-reza.reza-madadi-3c.workers.dev'
+              ).replace(/\/$/, '');
+              for (const ep of ['/api/cloud/transcribe', '/api/transcribe']) {
+                try {
+                  const r = await fetch(`${workerBase}${ep}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ base64Audio }),
+                  });
+                  if (r.ok) {
+                    const j = (await r.json()) as {
+                      text?: string;
+                      transcript?: string;
+                    };
+                    const spoken = (j.text || j.transcript || '').trim();
+                    if (spoken) {
+                      handleSendMessage(spoken, true);
+                      return;
+                    }
+                  }
+                } catch {
+                  // try next endpoint
+                }
+              }
+              showToast('ضبط صوتی انجام شد؛ برای رونویسی ابری اتصال اینترنت را بررسی کنید.');
+            };
+            reader.readAsDataURL(blob);
+          };
+          mediaRecorderRef.current = recorder;
+          setInterimTranscript('🎙️ در حال ضبط صدا (برای ارسال مجدداً ضربه بزنید)...');
+          setIsListening(true);
+          recorder.start();
+          return;
+        } catch {
+          // Microphone permission not yet granted
+        }
+      }
+
+      showToast('پنجره فرمان صوتی باز شد.');
       setVoiceModalOpen(true);
       return;
     }
@@ -860,12 +949,20 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
                 <h2 className="font-black text-base md:text-lg">
                   دستیار هوشمند شخصی {studioState.config.ownerName}
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
-                  Cloud AI + مکالمه بدون دست + تحلیل سند و تصویر
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                    cloudWorkerOnline
+                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                      : 'bg-indigo-500/15 text-indigo-400 border-indigo-500/30'
+                  }`}
+                >
+                  {cloudWorkerOnline
+                    ? '🟢 متصل به هوش ابری Cloudflare'
+                    : '⚡ موتور ترکیبی + Cloud AI'}
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                متصل به سرویس ابری Worker • بدون سقف مصنوعی پیام و حافظه ({toPersianDigits(agentState.memories.length)} رکورد پایدار) • صفر کلید محرمانه در کد کلاینت/APK
+                بدون سقف مصنوعی پیام و حافظه ({toPersianDigits(agentState.memories.length)} رکورد پایدار) • صفر کلید محرمانه در کد کلاینت/APK
               </p>
             </div>
           </div>
@@ -879,6 +976,17 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
             >
               <Radio className="w-4 h-4 animate-pulse" />
               <span>مکالمه صوتی (Hands-Free)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowComparePanel((v) => !v)}
+              disabled={emergencyActive}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${subBg}`}
+              title="بررسی و مقایسه همزمان وب‌سایت‌ها"
+            >
+              <Globe className="w-3.5 h-3.5 text-blue-400" />
+              <span>مقایسه سایت‌ها</span>
             </button>
 
             <button
@@ -992,6 +1100,64 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
         <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 px-4 py-2.5 text-xs font-bold">
           ✓ {statusToast}
         </div>
+      )}
+
+      {/* Multi-Site Inspector & Comparison Panel */}
+      {showComparePanel && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const u1 = compareUrl1.trim();
+            const u2 = compareUrl2.trim();
+            if (!u1 || !u2) return;
+            setShowComparePanel(false);
+            handleSendMessage(
+              `لطفاً این دو وب‌سایت را به‌طور دقیق بررسی و مقایسه کن: ${u1} و ${u2}`,
+              false
+            );
+          }}
+          className={`rounded-2xl border p-4 space-y-3 text-xs ${cardBg}`}
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="font-black flex items-center gap-2">
+              <Globe className="w-4 h-4 text-blue-400" />
+              <span>بررسی و مقایسه همزمان وب‌سایت‌ها (ساختار، سرعت، امنیت و محتوا)</span>
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowComparePanel(false)}
+              className="text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+            <input
+              type="url"
+              required
+              dir="ltr"
+              value={compareUrl1}
+              onChange={(e) => setCompareUrl1(e.target.value)}
+              placeholder="https://site-one.com"
+              className={`rounded-xl border px-3 py-2 text-left ${subBg}`}
+            />
+            <input
+              type="url"
+              required
+              dir="ltr"
+              value={compareUrl2}
+              onChange={(e) => setCompareUrl2(e.target.value)}
+              placeholder="https://site-two.com"
+              className={`rounded-xl border px-3 py-2 text-left ${subBg}`}
+            />
+            <button
+              type="submit"
+              className="rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold px-4 py-2 cursor-pointer"
+            >
+              شروع بررسی و مقایسه سایت‌ها
+            </button>
+          </div>
+        </form>
       )}
 
       {/* Hot-Swappable Dynamic Module Registry Panel */}
@@ -1745,9 +1911,19 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
               disabled={emergencyActive}
               onClick={() => fileInputRef.current?.click()}
               className={`p-3 rounded-xl border text-indigo-400 hover:border-indigo-500/50 shrink-0 cursor-pointer ${subBg}`}
-              title="پیوست تصویر، PDF، CSV، JSON یا کد برای تحلیل"
+              title="انتخاب فایل تصویر، PDF، CSV، JSON یا کد"
             >
               <Paperclip className="w-5 h-5" />
+            </button>
+
+            <button
+              type="button"
+              disabled={emergencyActive}
+              onClick={() => setShowPasteModal(true)}
+              className={`p-3 rounded-xl border text-violet-400 hover:border-violet-500/50 shrink-0 cursor-pointer ${subBg}`}
+              title="چسباندن مستقیم متن، جدول CSV، JSON یا کد برای تحلیل"
+            >
+              <FileText className="w-5 h-5" />
             </button>
 
             <button
@@ -1867,6 +2043,91 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
           </div>
         )}
       </div>
+
+      {/* Direct Paste Document / CSV / JSON / Code Modal */}
+      {showPasteModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!pasteTextContent.trim()) return;
+              const fname = pasteFileName.trim() || 'document.txt';
+              const lower = fname.toLowerCase();
+              const mime = lower.endsWith('.csv')
+                ? 'text/csv'
+                : lower.endsWith('.json')
+                ? 'application/json'
+                : 'text/plain';
+              setPendingAttachment({
+                fileName: fname,
+                mimeType: mime,
+                sizeBytes: new Blob([pasteTextContent]).size,
+                textContent: pasteTextContent,
+              });
+              setPasteTextContent('');
+              setShowPasteModal(false);
+            }}
+            className="max-w-lg w-full rounded-3xl border border-slate-800 bg-slate-900 p-6 space-y-4 shadow-2xl text-xs"
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-black text-sm text-violet-300 flex items-center gap-2">
+                <FileText className="w-4 h-4" />
+                <span>افزودن مستقیم متن، جدول CSV، JSON یا کد</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowPasteModal(false)}
+                className="p-1.5 rounded-xl bg-slate-800 text-slate-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-slate-400 mb-1">
+                نام و پسوند سند (مثلاً report.csv یا config.json یا notes.txt)
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                value={pasteFileName}
+                onChange={(e) => setPasteFileName(e.target.value)}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-left text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-slate-400 mb-1">
+                محتوای متن / جدول / کد
+              </label>
+              <textarea
+                rows={6}
+                required
+                value={pasteTextContent}
+                onChange={(e) => setPasteTextContent(e.target.value)}
+                placeholder="محتوای فایل، جدول CSV، کد برنامه‌نویسی یا متن سند را اینجا بچسبانید..."
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white"
+              />
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPasteModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-bold cursor-pointer"
+              >
+                انصراف
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold cursor-pointer"
+              >
+                پیوست برای تحلیل
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Hands-Free Live Voice Modal */}
       {voiceModalOpen && (

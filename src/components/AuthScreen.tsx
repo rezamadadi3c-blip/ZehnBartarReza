@@ -2,9 +2,10 @@ import React, { useState } from 'react';
 import {
   Brain,
   Sparkles,
-  Target,
-  BookOpen,
-  Flame,
+  Bot,
+  Mic,
+  FileText,
+  TrendingUp,
   ArrowLeft,
   UserPlus,
   LogIn,
@@ -66,7 +67,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     }
   };
 
-  const handleDemoLogin = async () => {
+  const handleOwnerQuickStart = async () => {
     setError(null);
     setLoading(true);
     try {
@@ -76,7 +77,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       setStoredToken(res.token);
       onAuthenticated(res.user);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'خطا در ورود به حساب نمونه');
+      setError(err instanceof Error ? err.message : 'خطا در ورود سریع');
     } finally {
       setLoading(false);
     }
@@ -91,11 +92,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       }`}
     >
       <div className="max-w-5xl w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        {/* Brand & Features Column */}
+        {/* Brand & Executive Capabilities Column */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 text-sm font-medium">
+          <div className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full bg-indigo-500/15 border border-indigo-500/30 text-indigo-400 text-xs md:text-sm font-bold">
             <Sparkles className="w-4 h-4" />
-            <span>نسخه جامع فول‌استک • باشگاه شناختی و توسعه فردی</span>
+            <span>دستیار هوشمند شخصی و اجرایی • همگام در اندروید (APK) و وب (PWA)</span>
           </div>
 
           <div className="flex items-center gap-4">
@@ -104,9 +105,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
             <div>
               <h1 className="text-3xl md:text-4xl font-black tracking-tight">
-                پلتفرم جامع{' '}
+                دستیار هوشمند{' '}
                 <span className="bg-gradient-to-l from-indigo-400 via-violet-400 to-cyan-400 bg-clip-text text-transparent">
-                  ذهن برتر
+                  ذهن برتر رضا
                 </span>
               </h1>
               <p
@@ -114,129 +115,122 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   darkMode ? 'text-slate-400' : 'text-slate-600'
                 }`}
               >
-                مهندسی تمرکز، تقویت حافظه کاری، یادگیری هوشمند و ساخت عادت‌های ماندگار
+                گفتگوی هوشمند فارسی متصل به Cloud AI، مکالمه صوتی بدون دخالت دست، تحلیل اسناد و عامل خودمختار تحت نظارت مالک
               </p>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-2">
             {[
               {
-                icon: ShieldCheck,
-                title: 'هوش مصنوعی خودمختار با نظارت شما',
-                desc: 'شناسایی خطا، نوشتن کد اصلاحی، ساخت و تست قابلیت جدید و انجام کارهای روتین؛ با حفظ اختیار مالی و امنیتی در دست شما',
-                color: 'text-cyan-400 bg-cyan-500/10',
-              },
-              {
-                icon: Brain,
-                title: '۶ بازی علمی تقویت مغز',
-                desc: 'ماتریس حافظه، توالی نور و صدا، استروپ رنگی، محاسبات برق‌آسا، آزمون N-Back و جدول شولته',
+                icon: Mic,
+                title: 'گفتگوی ابری فارسی + مکالمه بدون دست',
+                desc: 'پاسخ‌گویی پیوسته با Cloudflare Workers AI، تشخیص گفتار و خوانش صوتی خودکار',
                 color: 'text-indigo-400 bg-indigo-500/10',
               },
               {
-                icon: Target,
-                title: 'آزمایشگاه تمرکز و تنفس',
-                desc: 'پومودورو حرفه‌ای با تولیدکننده امواج صوتی تمرکز و تمرینات تنفس ۴-۷-۸',
+                icon: FileText,
+                title: 'تحلیل تصویر، سند و مقایسه سایت‌ها',
+                desc: 'واکاوی تصاویر، PDF، CSV، JSON، کد و بررسی همزمان وب‌سایت‌ها با منابع معتبر',
+                color: 'text-cyan-400 bg-cyan-500/10',
+              },
+              {
+                icon: Bot,
+                title: 'عامل خودمختار و ماژول‌های پویا',
+                desc: 'تشخیص خطا، برنامه‌ریزی، تولید کد، تست ایزوله و ارتقای ماژول‌ها بدون نصب مجدد برنامه',
                 color: 'text-emerald-400 bg-emerald-500/10',
               },
               {
-                icon: BookOpen,
-                title: 'جعبه لیتنر ۵ مرحله‌ای و تندخوانی',
-                desc: 'مرور هوشمند فاصله‌دار کارت‌ها + موتور تندخوانی RSVP و ژورنال روزانه',
+                icon: TrendingUp,
+                title: 'کوانت ارز دیجیتال و دروازه صرافی تبدیل',
+                desc: 'تحلیل تکنیکال، بنیادی، آن‌چین، بک‌تست، Paper Trading و قفل ایمنی مطلق مالک',
                 color: 'text-amber-400 bg-amber-500/10',
               },
             ].map((item, idx) => (
               <div
                 key={idx}
-                className={`p-4 rounded-2xl border transition-all ${
+                className={`p-4 rounded-2xl border ${
                   darkMode
-                    ? 'bg-slate-900/70 border-slate-800/80 hover:border-slate-700'
+                    ? 'bg-slate-900/70 border-slate-800/80'
                     : 'bg-white border-slate-200 shadow-sm'
                 }`}
               >
-                <div className="flex items-center gap-3 mb-2">
+                <div className="flex items-start gap-3">
                   <div className={`p-2.5 rounded-xl ${item.color}`}>
                     <item.icon className="w-5 h-5" />
                   </div>
-                  <h3 className="font-bold text-sm">{item.title}</h3>
+                  <div>
+                    <h3 className="font-bold text-sm">{item.title}</h3>
+                    <p
+                      className={`text-xs mt-1 leading-5 ${
+                        darkMode ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      {item.desc}
+                    </p>
+                  </div>
                 </div>
-                <p
-                  className={`text-xs leading-relaxed ${
-                    darkMode ? 'text-slate-400' : 'text-slate-600'
-                  }`}
-                >
-                  {item.desc}
-                </p>
               </div>
             ))}
           </div>
+
+          {!isOfflineStandaloneEnv() && (
+            <div
+              className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+                darkMode
+                  ? 'bg-emerald-950/30 border-emerald-500/30'
+                  : 'bg-emerald-50 border-emerald-200'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-emerald-500/20 text-emerald-400">
+                  <Smartphone className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="font-bold text-xs md:text-sm text-emerald-400">
+                    نسخه نصبی اندروید (APK امضاشده V1+V2 — بدون هیچ کلید محرمانه در کلاینت)
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    نصب مستقیم روی موبایل با فونت فارسی توکار و همگام با سرویس ابری
+                  </div>
+                </div>
+              </div>
+              <a
+                href="/downloads/ZehnBartar-Android.apk"
+                download="ZehnBartar-Android.apk"
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all"
+              >
+                <Download className="w-4 h-4" />
+                <span>دانلود فایل APK</span>
+              </a>
+            </div>
+          )}
         </div>
 
-        {/* Auth Form Column */}
+        {/* Login / Register Card */}
         <div className="lg:col-span-5">
           <div
             className={`rounded-3xl p-6 md:p-8 border shadow-2xl ${
               darkMode
-                ? 'bg-slate-900/90 border-slate-800 shadow-indigo-950/30'
+                ? 'bg-slate-900/90 border-slate-800 shadow-black/40'
                 : 'bg-white border-slate-200 shadow-slate-200/70'
             }`}
           >
-            {/* Instant Demo CTA */}
-            <button
-              type="button"
-              onClick={handleDemoLogin}
-              disabled={loading}
-              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-l from-indigo-600 via-violet-600 to-cyan-600 hover:from-indigo-500 hover:to-cyan-500 text-white font-bold text-sm flex items-center justify-center gap-2.5 shadow-lg shadow-indigo-600/25 transition-all cursor-pointer disabled:opacity-60"
-            >
-              <Sparkles className="w-4 h-4" />
-              <span>ورود سریع با حساب نمونه (با داده‌های کامل آزمایشی)</span>
-              <ArrowLeft className="w-4 h-4" />
-            </button>
-
-            <div className="relative my-6 flex items-center justify-center">
-              <div
-                className={`w-full border-t ${
-                  darkMode ? 'border-slate-800' : 'border-slate-200'
-                }`}
-              />
-              <span
-                className={`px-3 text-xs whitespace-nowrap ${
-                  darkMode
-                    ? 'bg-slate-900 text-slate-500'
-                    : 'bg-white text-slate-400'
-                }`}
-              >
-                یا ورود / ساخت حساب اختصاصی
-              </span>
-              <div
-                className={`w-full border-t ${
-                  darkMode ? 'border-slate-800' : 'border-slate-200'
-                }`}
-              />
-            </div>
-
-            {/* Tabs */}
-            <div
-              className={`grid grid-cols-2 p-1 rounded-xl mb-5 ${
-                darkMode ? 'bg-slate-950' : 'bg-slate-100'
-              }`}
-            >
+            <div className="flex rounded-xl p-1 mb-6 bg-slate-800/50">
               <button
                 type="button"
                 onClick={() => {
                   setMode('login');
                   setError(null);
                 }}
-                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                className={`flex-1 py-2.5 text-sm font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
                   mode === 'login'
                     ? 'bg-indigo-600 text-white shadow'
-                    : darkMode
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>ورود به حساب</span>
+                <LogIn className="w-4 h-4" />
+                ورود به حساب
               </button>
               <button
                 type="button"
@@ -244,21 +238,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   setMode('register');
                   setError(null);
                 }}
-                className={`py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                className={`flex-1 py-2.5 text-sm font-bold rounded-lg transition-all flex items-center justify-center gap-2 cursor-pointer ${
                   mode === 'register'
                     ? 'bg-indigo-600 text-white shadow'
-                    : darkMode
-                    ? 'text-slate-400 hover:text-slate-200'
-                    : 'text-slate-600 hover:text-slate-900'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>ثبت‌نام کاربر جدید</span>
+                <UserPlus className="w-4 h-4" />
+                ایجاد پروفایل جدید
               </button>
             </div>
 
             {error && (
-              <div className="mb-4 p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs font-medium">
+              <div className="mb-4 p-3.5 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-400 text-xs font-medium">
                 {error}
               </div>
             )}
@@ -266,8 +258,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <form onSubmit={handleSubmit} className="space-y-4">
               {mode === 'register' && (
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5">
-                    نام نمایشی شما (فارسی یا انگلیسی)
+                  <label className="block text-xs font-semibold mb-1.5 opacity-80">
+                    نام نمایشی مالک
                   </label>
                   <input
                     type="text"
@@ -275,57 +267,57 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     placeholder="مثلاً: رضا مددی"
-                    className={`w-full px-3.5 py-2.5 rounded-xl border text-sm outline-none focus:ring-2 focus:ring-indigo-500 ${
+                    className={`w-full px-4 py-3 rounded-xl border text-sm outline-none transition ${
                       darkMode
-                        ? 'bg-slate-950 border-slate-800 text-slate-100'
-                        : 'bg-slate-50 border-slate-300 text-slate-900'
+                        ? 'bg-slate-950 border-slate-800 focus:border-indigo-500 text-white'
+                        : 'bg-slate-50 border-slate-300 focus:border-indigo-500 text-slate-900'
                     }`}
                   />
                 </div>
               )}
 
               <div>
-                <label className="block text-xs font-semibold mb-1.5">
+                <label className="block text-xs font-semibold mb-1.5 opacity-80">
                   نام کاربری (انگلیسی)
                 </label>
                 <input
                   type="text"
-                  dir="ltr"
                   required
+                  dir="ltr"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="reza_bartar"
-                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-left outline-none focus:ring-2 focus:ring-indigo-500 ${
+                  placeholder="reza_madadi"
+                  className={`w-full px-4 py-3 rounded-xl border text-sm outline-none transition text-left ${
                     darkMode
-                      ? 'bg-slate-950 border-slate-800 text-slate-100'
-                      : 'bg-slate-50 border-slate-300 text-slate-900'
+                      ? 'bg-slate-950 border-slate-800 focus:border-indigo-500 text-white'
+                      : 'bg-slate-50 border-slate-300 focus:border-indigo-500 text-slate-900'
                   }`}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-semibold mb-1.5">
+                <label className="block text-xs font-semibold mb-1.5 opacity-80">
                   رمز عبور
                 </label>
                 <input
                   type="password"
-                  dir="ltr"
                   required
+                  dir="ltr"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className={`w-full px-3.5 py-2.5 rounded-xl border text-sm text-left outline-none focus:ring-2 focus:ring-indigo-500 ${
+                  className={`w-full px-4 py-3 rounded-xl border text-sm outline-none transition text-left ${
                     darkMode
-                      ? 'bg-slate-950 border-slate-800 text-slate-100'
-                      : 'bg-slate-50 border-slate-300 text-slate-900'
+                      ? 'bg-slate-950 border-slate-800 focus:border-indigo-500 text-white'
+                      : 'bg-slate-50 border-slate-300 focus:border-indigo-500 text-slate-900'
                   }`}
                 />
               </div>
 
               {mode === 'register' && (
                 <div>
-                  <label className="block text-xs font-semibold mb-1.5">
-                    رنگ نشان پروفایل
+                  <label className="block text-xs font-semibold mb-2 opacity-80">
+                    رنگ نشان شخصی
                   </label>
                   <div className="flex items-center gap-2.5">
                     {AVATAR_COLORS.map((c) => (
@@ -334,12 +326,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         type="button"
                         onClick={() => setAvatarColor(c)}
                         style={{ backgroundColor: c }}
-                        className={`w-7 h-7 rounded-full transition-transform cursor-pointer ${
+                        className={`w-8 h-8 rounded-full transition-transform cursor-pointer ${
                           avatarColor === c
-                            ? 'scale-115 ring-2 ring-offset-2 ring-indigo-400 ring-offset-slate-900'
+                            ? 'scale-115 ring-2 ring-white ring-offset-2 ring-offset-slate-900'
                             : 'opacity-75 hover:opacity-100'
                         }`}
-                        aria-label={`انتخاب رنگ ${c}`}
                       />
                     ))}
                   </div>
@@ -349,38 +340,53 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               <button
                 type="submit"
                 disabled={loading}
-                className={`w-full py-3 rounded-xl font-bold text-sm transition-all cursor-pointer disabled:opacity-60 ${
-                  darkMode
-                    ? 'bg-slate-100 text-slate-900 hover:bg-white'
-                    : 'bg-slate-900 text-white hover:bg-slate-800'
-                }`}
+                className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-l from-indigo-600 to-violet-600 hover:from-indigo-500 hover:to-violet-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/25 transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
-                {loading
-                  ? 'در حال بررسی...'
-                  : mode === 'login'
-                  ? 'ورود به ذهن برتر'
-                  : 'ساخت حساب و شروع تمرین'}
+                <span>
+                  {loading
+                    ? 'در حال برقراری ارتباط...'
+                    : mode === 'login'
+                    ? 'ورود به دستیار هوشمند'
+                    : 'ساخت حساب و ورود'}
+                </span>
+                <ArrowLeft className="w-4 h-4" />
               </button>
             </form>
 
-            <div className="mt-5 flex items-center justify-center gap-2 text-[11px] text-slate-500">
-              <ShieldCheck className="w-4 h-4 text-emerald-500" />
-              <span>ذخیره دائمی تمام رکوردها، کارت‌های لیتنر و عادت‌ها</span>
+            <div className="relative my-6">
+              <div className="absolute inset-0 flex items-center">
+                <div
+                  className={`w-full border-t ${
+                    darkMode ? 'border-slate-800' : 'border-slate-200'
+                  }`}
+                />
+              </div>
+              <div className="relative flex justify-center text-xs">
+                <span
+                  className={`px-3 ${
+                    darkMode
+                      ? 'bg-slate-900 text-slate-500'
+                      : 'bg-white text-slate-400'
+                  }`}
+                >
+                  یا شروع فوری
+                </span>
+              </div>
             </div>
 
-            {!isOfflineStandaloneEnv() && (
-              <div className="mt-4 pt-4 border-t border-slate-800/60">
-                <a
-                  href="/downloads/ZehnBartar-Android.apk"
-                  download="ZehnBartar-Android.apk"
-                  className="w-full py-3 px-4 rounded-2xl bg-emerald-600/15 hover:bg-emerald-600/25 border border-emerald-500/40 text-emerald-400 font-bold text-xs flex items-center justify-center gap-2 transition-all"
-                >
-                  <Smartphone className="w-4 h-4" />
-                  <span>دانلود مستقیم فایل نصب اندروید (ZehnBartar-Android.apk)</span>
-                  <Download className="w-4 h-4" />
-                </a>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={handleOwnerQuickStart}
+              disabled={loading}
+              className={`w-full py-3 px-4 rounded-xl border text-xs md:text-sm font-bold transition flex items-center justify-center gap-2 cursor-pointer ${
+                darkMode
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              <span>ورود فوری به فضای کاری رضا مددی (آماده استفاده)</span>
+            </button>
           </div>
         </div>
       </div>

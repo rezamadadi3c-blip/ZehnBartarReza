@@ -69,6 +69,7 @@ import {
   closePaperTradePosition,
   computeTechnicalIndicators,
   createDefaultCryptoPortfolio,
+  fetchLiveCryptoMarketData,
   generateDeterministicCandles,
   getFundamentalAndOnChainAnalysis,
   openPaperTradePosition,
@@ -1200,16 +1201,6 @@ export async function handleLocalApiRequest<T>(
 
     const dailyQuests: DailyQuest[] = [
       {
-        id: 'quest_games',
-        title: 'باشگاه مغز: ۲ بازی شناختی',
-        description: 'امروز حداقل ۲ نوبت بازی تقویت حافظه، تمرکز یا محاسبات انجام دهید.',
-        completed: todayAct.gamesPlayed >= 2,
-        progress: Math.min(2, todayAct.gamesPlayed),
-        target: 2,
-        xpReward: 80,
-        targetTab: 'games',
-      },
-      {
         id: 'quest_focus',
         title: 'کار عمیق: ۲۵ دقیقه تمرکز متمرکز',
         description: 'یک جلسه پومودورو یا تمرین تنفس و تمرکز را به پایان برسانید.',
@@ -2178,48 +2169,67 @@ export async function handleLocalApiRequest<T>(
       });
     }
 
-    // Attempt live Cloud AI response via Cloudflare Worker (zehn-bartar-reza.reza-madadi-3c.workers.dev)
+    // Attempt live Cloud AI response via Cloudflare Worker (supports both /api/cloud/chat and /api/chat)
     let cloudReply: { content: string; modelUsed: string } | null = null;
     if (
       typeof fetch === 'function' &&
       studioState.config.preferredProvider === 'cloudflare_workers_ai' &&
       studioState.config.cloudWorkerUrl
     ) {
-      try {
-        const cCtrl = new AbortController();
-        const ct = setTimeout(() => cCtrl.abort(), 5000);
-        const activeConv = studioState.conversations.find(
-          (c) => c.id === (body.conversationId || studioState.activeConversationId)
-        );
-        const cRes = await fetch(
-          `${studioState.config.cloudWorkerUrl.replace(/\/$/, '')}/api/cloud/chat`,
-          {
+      const baseWorker = studioState.config.cloudWorkerUrl.replace(/\/$/, '');
+      const activeConv = studioState.conversations.find(
+        (c) => c.id === (body.conversationId || studioState.activeConversationId)
+      );
+      const historyMsgs = (activeConv?.messages || []).slice(-12).map((m) => ({
+        role: m.role === 'assistant' ? 'assistant' : 'user',
+        content: m.content,
+      }));
+      const chatPayload = JSON.stringify({
+        prompt,
+        message: prompt,
+        systemPrompt: `تو دستیار هوشمند اختصاصی «${studioState.config.ownerName}» هستی. ${studioState.config.customInstructions}`,
+        history: historyMsgs,
+        messages: [...historyMsgs, { role: 'user', content: prompt }],
+      });
+
+      for (const pathCandidate of ['/api/cloud/chat', '/api/chat']) {
+        try {
+          const cCtrl = new AbortController();
+          const ct = setTimeout(() => cCtrl.abort(), 5500);
+          const cRes = await fetch(`${baseWorker}${pathCandidate}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              prompt,
-              systemPrompt: `تو دستیار هوشمند اختصاصی «${studioState.config.ownerName}» هستی. ${studioState.config.customInstructions}`,
-              history: (activeConv?.messages || []).slice(-12),
-            }),
+            body: chatPayload,
             signal: cCtrl.signal,
-          }
-        );
-        clearTimeout(ct);
-        if (cRes.ok) {
-          const cj = (await cRes.json()) as {
-            ok?: boolean;
-            reply?: string;
-            modelUsed?: string;
-          };
-          if (cj.ok && cj.reply) {
-            cloudReply = {
-              content: cj.reply,
-              modelUsed: cj.modelUsed || 'Cloudflare Workers AI',
+          });
+          clearTimeout(ct);
+          if (cRes.ok) {
+            const cj = (await cRes.json()) as {
+              ok?: boolean;
+              reply?: string;
+              response?: string;
+              text?: string;
+              modelUsed?: string;
+              model?: string;
             };
+            const extractedText = (
+              cj.reply ||
+              cj.response ||
+              cj.text ||
+              ''
+            ).trim();
+            if (extractedText) {
+              cloudReply = {
+                content: extractedText,
+                modelUsed:
+                  cj.modelUsed || cj.model || 'Cloudflare Workers AI',
+              };
+              break;
+            }
           }
+        } catch {
+          // Try next endpoint or fall back to local Hybrid Engine
         }
-      } catch {
-        // Offline or unreachable — seamlessly synthesize with Reza Hybrid Engine
       }
     }
 
@@ -2526,24 +2536,35 @@ export async function handleLocalApiRequest<T>(
   }
 
   // Crypto Quant, Backtest, Paper Trading & Tabdeal Gate
-  const cryptoOverviewMatch = endpoint.match(
-    /^\/api\/crypto\/overview(?:\?symbol=([A-Za-z]+))?$/
-  );
-  if (cryptoOverviewMatch && method === 'GET') {
-    const sym = (cryptoOverviewMatch[1]?.toUpperCase() ||
-      'BTCUSDT') as CryptoSymbol;
+  if (endpoint === '/api/crypto/overview' && method === 'GET') {
+    const rawSym = (
+      searchParams.get('symbol') || 'BTCUSDT'
+    ).toUpperCase() as CryptoSymbol;
+    const validSyms: CryptoSymbol[] = [
+      'BTCUSDT',
+      'ETHUSDT',
+      'SOLUSDT',
+      'TONUSDT',
+    ];
+    const sym: CryptoSymbol = validSyms.includes(rawSym) ? rawSym : 'BTCUSDT';
     const portfolio = getOrInitLocalCrypto();
-    const candles = generateDeterministicCandles(sym, 120);
-    const technical = computeTechnicalIndicators(candles, portfolio.usdtIrtRate);
+    const market = await fetchLiveCryptoMarketData(sym, portfolio.usdtIrtRate);
+    portfolio.usdtIrtRate = market.usdtIrtRate;
+    saveDb(db);
+    const technical = computeTechnicalIndicators(
+      market.candles,
+      market.usdtIrtRate
+    );
     const fundamental = getFundamentalAndOnChainAnalysis(sym);
     const backtest = runStrategyBacktest({
       symbol: sym,
-      candles,
+      candles: market.candles,
       strategy: 'rsi_mean_reversion',
     });
     return {
       symbol: sym,
-      candles: candles.slice(-48),
+      dataSource: market.dataSource,
+      candles: market.candles.slice(-48),
       technical,
       fundamental,
       backtest,
@@ -2567,11 +2588,12 @@ export async function handleLocalApiRequest<T>(
   if (endpoint === '/api/crypto/backtest' && method === 'POST') {
     const sym = (String(body.symbol || 'BTCUSDT').toUpperCase() ||
       'BTCUSDT') as CryptoSymbol;
-    const candles = generateDeterministicCandles(sym, 120);
+    const market = await fetchLiveCryptoMarketData(sym);
     return {
+      dataSource: market.dataSource,
       backtest: runStrategyBacktest({
         symbol: sym,
-        candles,
+        candles: market.candles,
         strategy:
           body.strategy === 'ema_crossover'
             ? 'ema_crossover'

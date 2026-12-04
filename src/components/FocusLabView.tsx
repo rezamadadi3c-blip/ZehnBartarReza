@@ -143,11 +143,7 @@ export const FocusLabView: React.FC<FocusLabViewProps> = ({
         }),
       });
       onSessionLogged(res.user);
-      setToastMsg(
-        `جلسه «${sessionTopic}» با موفقیت ثبت شد (+${toPersianDigits(
-          res.xpEarned
-        )} XP)`
-      );
+      setToastMsg(`جلسه کار عمیق «${sessionTopic}» با موفقیت ثبت شد.`);
       setTimeout(() => setToastMsg(null), 4500);
       loadSessions();
     } catch {

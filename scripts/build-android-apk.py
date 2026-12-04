@@ -295,7 +295,7 @@ def build_android_manifest_axml() -> bytes:
         "manifest",
         "package",
         "ir.zehnbartar.app",
-        "4.0.0",
+        "5.0.0",
         "uses-sdk",
         "uses-permission",
         "android.permission.INTERNET",
@@ -404,8 +404,8 @@ def build_android_manifest_axml() -> bytes:
                 "manifest",
                 2,
                 [
-                    attr_int(NS_URI, "versionCode", 4),
-                    attr_str(NS_URI, "versionName", "4.0.0"),
+                    attr_int(NS_URI, "versionCode", 5),
+                    attr_str(NS_URI, "versionName", "5.0.0"),
                     attr_str(NONE, "package", "ir.zehnbartar.app"),
                 ],
             ),
@@ -509,26 +509,39 @@ def build_classes_dex() -> bytes:
             "Landroid/content/Context;",
             "Landroid/os/Bundle;",
             "Landroid/view/View;",
+            "Landroid/webkit/PermissionRequest;",
             "Landroid/webkit/WebChromeClient;",
             "Landroid/webkit/WebSettings;",
             "Landroid/webkit/WebView;",
             "Landroid/webkit/WebViewClient;",
             "Lir/zehnbartar/app/MainActivity;",
+            "Lir/zehnbartar/app/ZehnChromeClient;",
             "Ljava/lang/String;",
+            "[Ljava/lang/String;",
             "V",
+            "VI",
             "VL",
+            "VLI",
             "VZ",
             "Z",
             "ZI",
+            "android.permission.RECORD_AUDIO",
             "canGoBack",
             "file:///android_asset/www/index.html",
+            "getResources",
             "getSettings",
             "goBack",
+            "grant",
             "loadUrl",
             "onBackPressed",
             "onCreate",
+            "onPermissionRequest",
+            "requestPermissions",
             "requestWindowFeature",
+            "setAllowContentAccess",
             "setAllowFileAccess",
+            "setAllowFileAccessFromFileURLs",
+            "setAllowUniversalAccessFromFileURLs",
             "setBackgroundColor",
             "setContentView",
             "setDatabaseEnabled",
@@ -537,7 +550,6 @@ def build_classes_dex() -> bytes:
             "setMediaPlaybackRequiresUserGesture",
             "setWebChromeClient",
             "setWebViewClient",
-            "VI",
             "webView",
         ]
     )
@@ -550,12 +562,15 @@ def build_classes_dex() -> bytes:
             "Landroid/content/Context;",
             "Landroid/os/Bundle;",
             "Landroid/view/View;",
+            "Landroid/webkit/PermissionRequest;",
             "Landroid/webkit/WebChromeClient;",
             "Landroid/webkit/WebSettings;",
             "Landroid/webkit/WebView;",
             "Landroid/webkit/WebViewClient;",
             "Lir/zehnbartar/app/MainActivity;",
+            "Lir/zehnbartar/app/ZehnChromeClient;",
             "Ljava/lang/String;",
+            "[Ljava/lang/String;",
             "V",
             "Z",
         ],
@@ -569,12 +584,16 @@ def build_classes_dex() -> bytes:
         ("VL", "V", ["Landroid/content/Context;"]),
         ("VL", "V", ["Landroid/os/Bundle;"]),
         ("VL", "V", ["Landroid/view/View;"]),
+        ("VL", "V", ["Landroid/webkit/PermissionRequest;"]),
         ("VL", "V", ["Landroid/webkit/WebChromeClient;"]),
         ("VL", "V", ["Landroid/webkit/WebViewClient;"]),
         ("VL", "V", ["Ljava/lang/String;"]),
+        ("VL", "V", ["[Ljava/lang/String;"]),
+        ("VLI", "V", ["[Ljava/lang/String;", "I"]),
         ("VI", "V", ["I"]),
         ("VZ", "V", ["Z"]),
         ("L", "Landroid/webkit/WebSettings;", []),
+        ("L", "[Ljava/lang/String;", []),
         ("Z", "Z", []),
         ("ZI", "Z", ["I"]),
     ]
@@ -588,19 +607,25 @@ def build_classes_dex() -> bytes:
 
     # Single instance field: MainActivity.webView: WebView
     fields = [("Lir/zehnbartar/app/MainActivity;", "Landroid/webkit/WebView;", "webView")]
-    f_idx = {fields[0]: 0}
 
     raw_methods = [
         # Activity methods
         ("Landroid/app/Activity;", ("V", ()), "<init>"),
         ("Landroid/app/Activity;", ("V", ("Landroid/os/Bundle;",)), "onCreate"),
+        ("Landroid/app/Activity;", ("V", ("[Ljava/lang/String;", "I")), "requestPermissions"),
         ("Landroid/app/Activity;", ("Z", ("I",)), "requestWindowFeature"),
         ("Landroid/app/Activity;", ("V", ("Landroid/view/View;",)), "setContentView"),
         ("Landroid/app/Activity;", ("V", ()), "onBackPressed"),
+        # PermissionRequest
+        ("Landroid/webkit/PermissionRequest;", ("[Ljava/lang/String;", ()), "getResources"),
+        ("Landroid/webkit/PermissionRequest;", ("V", ("[Ljava/lang/String;",)), "grant"),
         # WebChromeClient
         ("Landroid/webkit/WebChromeClient;", ("V", ()), "<init>"),
         # WebSettings
+        ("Landroid/webkit/WebSettings;", ("V", ("Z",)), "setAllowContentAccess"),
         ("Landroid/webkit/WebSettings;", ("V", ("Z",)), "setAllowFileAccess"),
+        ("Landroid/webkit/WebSettings;", ("V", ("Z",)), "setAllowFileAccessFromFileURLs"),
+        ("Landroid/webkit/WebSettings;", ("V", ("Z",)), "setAllowUniversalAccessFromFileURLs"),
         ("Landroid/webkit/WebSettings;", ("V", ("Z",)), "setDatabaseEnabled"),
         ("Landroid/webkit/WebSettings;", ("V", ("Z",)), "setDomStorageEnabled"),
         ("Landroid/webkit/WebSettings;", ("V", ("Z",)), "setJavaScriptEnabled"),
@@ -608,7 +633,7 @@ def build_classes_dex() -> bytes:
         # WebView
         ("Landroid/webkit/WebView;", ("V", ("Landroid/content/Context;",)), "<init>"),
         ("Landroid/webkit/WebView;", ("Z", ()), "canGoBack"),
-        ("Landroid/webkit/WebView;", ("L", ()) if False else ("Landroid/webkit/WebSettings;", ()), "getSettings"),
+        ("Landroid/webkit/WebView;", ("Landroid/webkit/WebSettings;", ()), "getSettings"),
         ("Landroid/webkit/WebView;", ("V", ()), "goBack"),
         ("Landroid/webkit/WebView;", ("V", ("Ljava/lang/String;",)), "loadUrl"),
         ("Landroid/webkit/WebView;", ("V", ("I",)), "setBackgroundColor"),
@@ -620,6 +645,9 @@ def build_classes_dex() -> bytes:
         ("Lir/zehnbartar/app/MainActivity;", ("V", ()), "<init>"),
         ("Lir/zehnbartar/app/MainActivity;", ("V", ()), "onBackPressed"),
         ("Lir/zehnbartar/app/MainActivity;", ("V", ("Landroid/os/Bundle;",)), "onCreate"),
+        # ZehnChromeClient methods
+        ("Lir/zehnbartar/app/ZehnChromeClient;", ("V", ()), "<init>"),
+        ("Lir/zehnbartar/app/ZehnChromeClient;", ("V", ("Landroid/webkit/PermissionRequest;",)), "onPermissionRequest"),
     ]
 
     methods = sorted(
@@ -632,36 +660,35 @@ def build_classes_dex() -> bytes:
         return b"".join(struct.pack("<H", v & 0xFFFF) for v in vals)
 
     # Method 1: MainActivity.<init>()V
-    # registers=1, ins=1, outs=1
     m_act_init = m_idx[("Landroid/app/Activity;", "<init>", ("V", ()))]
     insns_init = u16_units(
-        0x1070, m_act_init, 0x0000,  # invoke-direct {v0}, Activity.<init>()V
-        0x000E,                      # return-void
+        0x1070, m_act_init, 0x0000,
+        0x000E,
     )
     code_init = struct.pack("<HHHHII", 1, 1, 1, 0, 0, len(insns_init) // 2) + insns_init
 
     # Method 2: MainActivity.onBackPressed()V
-    # registers=3 (v0, v1, v2=this), ins=1, outs=1
     m_can_go_back = m_idx[("Landroid/webkit/WebView;", "canGoBack", ("Z", ()))]
     m_go_back = m_idx[("Landroid/webkit/WebView;", "goBack", ("V", ()))]
     m_super_back = m_idx[("Landroid/app/Activity;", "onBackPressed", ("V", ()))]
     insns_back = u16_units(
-        0x2054, 0,                   # 0..1: iget-object v0, v2, MainActivity.webView
-        0x0038, 12,                  # 2..3: if-eqz v0, +12 (to unit 14)
-        0x106E, m_can_go_back, 0x0000,  # 4..6: invoke-virtual {v0}, WebView.canGoBack()Z
-        0x010A,                      # 7: move-result v1
-        0x0138, 6,                   # 8..9: if-eqz v1, +6 (to unit 14)
-        0x106E, m_go_back, 0x0000,   # 10..12: invoke-virtual {v0}, WebView.goBack()V
-        0x000E,                      # 13: return-void
-        0x106F, m_super_back, 0x0002,  # 14..16: invoke-super {v2}, Activity.onBackPressed()V
-        0x000E,                      # 17: return-void
+        0x2054, 0,
+        0x0038, 12,
+        0x106E, m_can_go_back, 0x0000,
+        0x010A,
+        0x0138, 6,
+        0x106E, m_go_back, 0x0000,
+        0x000E,
+        0x106F, m_super_back, 0x0002,
+        0x000E,
     )
     code_back = struct.pack("<HHHHII", 3, 1, 1, 0, 0, len(insns_back) // 2) + insns_back
 
     # Method 3: MainActivity.onCreate(Bundle)V
-    # registers=6 (v0, v1, v2, v3, v4=this, v5=bundle), ins=2, outs=2
+    # registers=6 (v0, v1, v2, v3, v4=this, v5=bundle), ins=2, outs=3
     m_super_create = m_idx[("Landroid/app/Activity;", "onCreate", ("V", ("Landroid/os/Bundle;",)))]
     m_req_win = m_idx[("Landroid/app/Activity;", "requestWindowFeature", ("Z", ("I",)))]
+    m_req_perms = m_idx[("Landroid/app/Activity;", "requestPermissions", ("V", ("[Ljava/lang/String;", "I")))]
     m_set_content = m_idx[("Landroid/app/Activity;", "setContentView", ("V", ("Landroid/view/View;",)))]
     m_wv_init = m_idx[("Landroid/webkit/WebView;", "<init>", ("V", ("Landroid/content/Context;",)))]
     m_get_settings = m_idx[("Landroid/webkit/WebView;", "getSettings", ("Landroid/webkit/WebSettings;", ()))]
@@ -669,11 +696,14 @@ def build_classes_dex() -> bytes:
     m_dom = m_idx[("Landroid/webkit/WebSettings;", "setDomStorageEnabled", ("V", ("Z",)))]
     m_db = m_idx[("Landroid/webkit/WebSettings;", "setDatabaseEnabled", ("V", ("Z",)))]
     m_file = m_idx[("Landroid/webkit/WebSettings;", "setAllowFileAccess", ("V", ("Z",)))]
+    m_content_acc = m_idx[("Landroid/webkit/WebSettings;", "setAllowContentAccess", ("V", ("Z",)))]
+    m_file_urls = m_idx[("Landroid/webkit/WebSettings;", "setAllowFileAccessFromFileURLs", ("V", ("Z",)))]
+    m_univ_urls = m_idx[("Landroid/webkit/WebSettings;", "setAllowUniversalAccessFromFileURLs", ("V", ("Z",)))]
     m_media = m_idx[("Landroid/webkit/WebSettings;", "setMediaPlaybackRequiresUserGesture", ("V", ("Z",)))]
     m_bg = m_idx[("Landroid/webkit/WebView;", "setBackgroundColor", ("V", ("I",)))]
     m_wvc_init = m_idx[("Landroid/webkit/WebViewClient;", "<init>", ("V", ()))]
+    m_zcc_init = m_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "<init>", ("V", ()))]
     m_set_wvc = m_idx[("Landroid/webkit/WebView;", "setWebViewClient", ("V", ("Landroid/webkit/WebViewClient;",)))]
-    m_wcc_init = m_idx[("Landroid/webkit/WebChromeClient;", "<init>", ("V", ()))]
     m_set_wcc = m_idx[("Landroid/webkit/WebView;", "setWebChromeClient", ("V", ("Landroid/webkit/WebChromeClient;",)))]
     m_load_url = m_idx[("Landroid/webkit/WebView;", "loadUrl", ("V", ("Ljava/lang/String;",)))]
 
@@ -681,6 +711,13 @@ def build_classes_dex() -> bytes:
         0x206F, m_super_create, 0x0054,                  # invoke-super {v4, v5}, Activity.onCreate
         0x1012,                                          # const/4 v0, #1
         0x206E, m_req_win, 0x0004,                       # invoke-virtual {v4, v0}, requestWindowFeature(1)
+        0x1012,                                          # const/4 v0, #1
+        0x0323, t_idx["[Ljava/lang/String;"],            # new-array v3, v0, String[]
+        0x0012,                                          # const/4 v0, #0
+        0x021A, s_idx["android.permission.RECORD_AUDIO"],  # const-string v2, "android.permission.RECORD_AUDIO"
+        0x024D, 0x0003,                                  # aput-object v2, v3, v0
+        0x1012,                                          # const/4 v0, #1
+        0x306E, m_req_perms, 0x0034,                     # invoke-virtual {v4, v3, v0}, requestPermissions
         0x0122, t_idx["Landroid/webkit/WebView;"],       # new-instance v1, WebView
         0x2070, m_wv_init, 0x0041,                       # invoke-direct {v1, v4}, WebView.<init>(Context)
         0x415B, 0,                                       # iput-object v1, v4, MainActivity.webView
@@ -691,6 +728,9 @@ def build_classes_dex() -> bytes:
         0x206E, m_dom, 0x0002,                           # setDomStorageEnabled(true)
         0x206E, m_db, 0x0002,                            # setDatabaseEnabled(true)
         0x206E, m_file, 0x0002,                          # setAllowFileAccess(true)
+        0x206E, m_content_acc, 0x0002,                   # setAllowContentAccess(true)
+        0x206E, m_file_urls, 0x0002,                     # setAllowFileAccessFromFileURLs(true)
+        0x206E, m_univ_urls, 0x0002,                     # setAllowUniversalAccessFromFileURLs(true)
         0x0312,                                          # const/4 v3, #0
         0x206E, m_media, 0x0032,                         # setMediaPlaybackRequiresUserGesture(false)
         0x0314, 0x0C16, 0xFF08,                          # const v3, #0xFF080C16
@@ -698,15 +738,35 @@ def build_classes_dex() -> bytes:
         0x0322, t_idx["Landroid/webkit/WebViewClient;"], # new-instance v3, WebViewClient
         0x1070, m_wvc_init, 0x0003,                      # invoke-direct {v3}, WebViewClient.<init>()
         0x206E, m_set_wvc, 0x0031,                       # wv.setWebViewClient(v3)
-        0x0322, t_idx["Landroid/webkit/WebChromeClient;"],  # new-instance v3, WebChromeClient
-        0x1070, m_wcc_init, 0x0003,                      # invoke-direct {v3}, WebChromeClient.<init>()
+        0x0322, t_idx["Lir/zehnbartar/app/ZehnChromeClient;"],  # new-instance v3, ZehnChromeClient
+        0x1070, m_zcc_init, 0x0003,                      # invoke-direct {v3}, ZehnChromeClient.<init>()
         0x206E, m_set_wcc, 0x0031,                       # wv.setWebChromeClient(v3)
         0x206E, m_set_content, 0x0014,                   # this.setContentView(v1)
         0x031A, s_idx["file:///android_asset/www/index.html"],  # const-string v3, "file:///..."
         0x206E, m_load_url, 0x0031,                      # wv.loadUrl(v3)
         0x000E,                                          # return-void
     )
-    code_create = struct.pack("<HHHHII", 6, 2, 2, 0, 0, len(insns_create) // 2) + insns_create
+    code_create = struct.pack("<HHHHII", 6, 2, 3, 0, 0, len(insns_create) // 2) + insns_create
+
+    # Method 4: ZehnChromeClient.<init>()V
+    m_wcc_super_init = m_idx[("Landroid/webkit/WebChromeClient;", "<init>", ("V", ()))]
+    insns_zcc_init = u16_units(
+        0x1070, m_wcc_super_init, 0x0000,
+        0x000E,
+    )
+    code_zcc_init = struct.pack("<HHHHII", 1, 1, 1, 0, 0, len(insns_zcc_init) // 2) + insns_zcc_init
+
+    # Method 5: ZehnChromeClient.onPermissionRequest(PermissionRequest)V
+    # registers=3 (v0, v1=this, v2=req), ins=2, outs=2
+    m_pr_get_res = m_idx[("Landroid/webkit/PermissionRequest;", "getResources", ("[Ljava/lang/String;", ()))]
+    m_pr_grant = m_idx[("Landroid/webkit/PermissionRequest;", "grant", ("V", ("[Ljava/lang/String;",)))]
+    insns_zcc_perm = u16_units(
+        0x106E, m_pr_get_res, 0x0002,   # invoke-virtual {v2}, PermissionRequest.getResources()
+        0x000C,                          # move-result-object v0
+        0x206E, m_pr_grant, 0x0002,     # invoke-virtual {v2, v0}, PermissionRequest.grant(String[])
+        0x000E,                          # return-void
+    )
+    code_zcc_perm = struct.pack("<HHHHII", 3, 2, 2, 0, 0, len(insns_zcc_perm) // 2) + insns_zcc_perm
 
     # Assemble DEX layout sequentially with exact 4-byte alignment
     buf = bytearray(0x70)  # placeholder for header_item (112 bytes)
@@ -734,7 +794,7 @@ def build_classes_dex() -> bytes:
         buf.extend(struct.pack("<HHI", t_idx[cls_d], p_idx[proto_key], s_idx[mname]))
 
     class_defs_off = len(buf)
-    buf.extend(b"\x00" * 32)  # 1 class_def_item
+    buf.extend(b"\x00" * 64)  # 2 class_def_items (MainActivity + ZehnChromeClient)
 
     data_off = len(buf)
 
@@ -772,6 +832,12 @@ def build_classes_dex() -> bytes:
     align4()
     off_code_create = len(buf)
     buf.extend(code_create)
+    align4()
+    off_code_zcc_init = len(buf)
+    buf.extend(code_zcc_init)
+    align4()
+    off_code_zcc_perm = len(buf)
+    buf.extend(code_zcc_perm)
 
     # String data items
     string_data_start = len(buf)
@@ -786,7 +852,7 @@ def build_classes_dex() -> bytes:
     str_id_bytes = b"".join(struct.pack("<I", o) for o in str_offsets)
     buf[string_ids_off : string_ids_off + len(str_id_bytes)] = str_id_bytes
 
-    # class_data_item for MainActivity
+    # class_data_item 1: MainActivity
     class_data_off = len(buf)
     m_main_init = m_idx[("Lir/zehnbartar/app/MainActivity;", "<init>", ("V", ()))]
     m_main_back = m_idx[("Lir/zehnbartar/app/MainActivity;", "onBackPressed", ("V", ()))]
@@ -794,28 +860,25 @@ def build_classes_dex() -> bytes:
 
     virtual_methods_sorted = sorted(
         [
-            (m_main_back, 0x0001, off_code_back),    # public onBackPressed
-            (m_main_create, 0x0004, off_code_create),  # protected onCreate
+            (m_main_back, 0x0001, off_code_back),
+            (m_main_create, 0x0004, off_code_create),
         ],
         key=lambda x: x[0],
     )
 
     class_data = bytearray()
-    class_data.extend(uleb128(0))  # static_fields_size
-    class_data.extend(uleb128(1))  # instance_fields_size (webView)
-    class_data.extend(uleb128(1))  # direct_methods_size (<init>)
-    class_data.extend(uleb128(2))  # virtual_methods_size (onBackPressed, onCreate)
+    class_data.extend(uleb128(0))
+    class_data.extend(uleb128(1))
+    class_data.extend(uleb128(1))
+    class_data.extend(uleb128(2))
 
-    # instance field 0: private WebView webView (ACC_PRIVATE = 0x0002)
     class_data.extend(uleb128(0))
     class_data.extend(uleb128(0x0002))
 
-    # direct method: public constructor <init> (0x10001)
     class_data.extend(uleb128(m_main_init))
     class_data.extend(uleb128(0x10001))
     class_data.extend(uleb128(off_code_init))
 
-    # virtual methods encoded with method_idx_diff
     prev_m = 0
     for mid, acc, coff in virtual_methods_sorted:
         class_data.extend(uleb128(mid - prev_m))
@@ -825,36 +888,67 @@ def build_classes_dex() -> bytes:
 
     buf.extend(class_data)
 
-    # Fill class_def_item
+    # class_data_item 2: ZehnChromeClient
+    zcc_class_data_off = len(buf)
+    m_zcc_ctor = m_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "<init>", ("V", ()))]
+    m_zcc_perm = m_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "onPermissionRequest", ("V", ("Landroid/webkit/PermissionRequest;",)))]
+
+    zcc_data = bytearray()
+    zcc_data.extend(uleb128(0))
+    zcc_data.extend(uleb128(0))
+    zcc_data.extend(uleb128(1))
+    zcc_data.extend(uleb128(1))
+
+    zcc_data.extend(uleb128(m_zcc_ctor))
+    zcc_data.extend(uleb128(0x10001))
+    zcc_data.extend(uleb128(off_code_zcc_init))
+
+    zcc_data.extend(uleb128(m_zcc_perm))
+    zcc_data.extend(uleb128(0x0001))
+    zcc_data.extend(uleb128(off_code_zcc_perm))
+
+    buf.extend(zcc_data)
+
+    # Fill 2 class_def_items
     class_def_bytes = struct.pack(
         "<IIIIIIII",
         t_idx["Lir/zehnbartar/app/MainActivity;"],
-        0x0001,  # ACC_PUBLIC
+        0x0001,
         t_idx["Landroid/app/Activity;"],
-        0,       # interfaces_off
-        0xFFFFFFFF,  # source_file_idx (NO_INDEX)
-        0,       # annotations_off
+        0,
+        0xFFFFFFFF,
+        0,
         class_data_off,
-        0,       # static_values_off
+        0,
+    ) + struct.pack(
+        "<IIIIIIII",
+        t_idx["Lir/zehnbartar/app/ZehnChromeClient;"],
+        0x0001,
+        t_idx["Landroid/webkit/WebChromeClient;"],
+        0,
+        0xFFFFFFFF,
+        0,
+        zcc_class_data_off,
+        0,
     )
-    buf[class_defs_off : class_defs_off + 32] = class_def_bytes
+    buf[class_defs_off : class_defs_off + 64] = class_def_bytes
 
     # map_list (4-byte aligned at end of data section)
     align4()
     map_off = len(buf)
     map_entries = [
-        (0x0000, 1, 0),                                   # HEADER_ITEM
-        (0x0001, len(strings), string_ids_off),           # STRING_ID_ITEM
-        (0x0002, len(type_descriptors), type_ids_off),    # TYPE_ID_ITEM
-        (0x0003, len(protos), proto_ids_off),             # PROTO_ID_ITEM
-        (0x0004, len(fields), field_ids_off),             # FIELD_ID_ITEM
-        (0x0005, len(methods), method_ids_off),           # METHOD_ID_ITEM
-        (0x0006, 1, class_defs_off),                      # CLASS_DEF_ITEM
-        (0x1001, len(unique_param_tuples), type_lists_off),  # TYPE_LIST
-        (0x2001, 3, code_items_start),                    # CODE_ITEM
-        (0x2002, len(strings), string_data_start),        # STRING_DATA_ITEM
-        (0x2000, 1, class_data_off),                      # CLASS_DATA_ITEM
-        (0x1000, 1, map_off),                             # MAP_LIST
+        (0x0000, 1, 0),
+        (0x0001, len(strings), string_ids_off),
+        (0x0002, len(type_descriptors), type_ids_off),
+        (0x0003, len(protos), proto_ids_off),
+        (0x0004, len(fields), field_ids_off),
+        (0x0005, len(methods), method_ids_off),
+        (0x0006, 2, class_defs_off),
+        (0x1001, len(unique_param_tuples), type_lists_off),
+        (0x2001, 5, code_items_start),
+        (0x2002, len(strings), string_data_start),
+        (0x2000, 2, class_data_off),
+        (0x1000, 1, map_off),
     ]
     buf.extend(struct.pack("<I", len(map_entries)))
     for mtype, msize, moff in map_entries:
@@ -865,8 +959,8 @@ def build_classes_dex() -> bytes:
 
     header = bytearray()
     header.extend(b"dex\n035\x00")
-    header.extend(b"\x00" * 4)   # checksum placeholder
-    header.extend(b"\x00" * 20)  # sha1 signature placeholder
+    header.extend(b"\x00" * 4)
+    header.extend(b"\x00" * 20)
     header.extend(
         struct.pack(
             "<IIIIIIIIIIIIIIIIIIII",
@@ -886,7 +980,7 @@ def build_classes_dex() -> bytes:
             field_ids_off,
             len(methods),
             method_ids_off,
-            1,
+            2,
             class_defs_off,
             data_size,
             data_off,

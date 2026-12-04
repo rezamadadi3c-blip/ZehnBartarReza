@@ -291,9 +291,7 @@ export const StudyAcademyView: React.FC<StudyAcademyViewProps> = ({
       setQuizStage(false);
       setQuizFeedback(
         isCorrect
-          ? `پاسخ صحیح! رکورد ${toPersianDigits(wpm)} کلمه بر دقیقه با درک مطلب کامل ثبت شد (+${toPersianDigits(
-              res.xpEarned
-            )} XP).`
+          ? `پاسخ صحیح! رکورد سرعت مطالعه ${toPersianDigits(wpm)} کلمه بر دقیقه با درک مطلب کامل ثبت شد.`
           : `پاسخ نادرست بود، اما تمرین سرعت ${toPersianDigits(wpm)} کلمه بر دقیقه ثبت شد. پیشنهاد می‌شود سرعت را کمی کاهش دهید.`
       );
     } catch {

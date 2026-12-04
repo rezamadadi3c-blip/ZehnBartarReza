@@ -590,3 +590,136 @@ export function requestGatedLiveTabdealOrder(
 
   return approval;
 }
+
+export async function fetchLiveCryptoMarketData(
+  symbol: CryptoSymbol,
+  fallbackUsdtIrt = 68500
+): Promise<{
+  candles: OhlcvCandle[];
+  usdtIrtRate: number;
+  dataSource: 'live_market' | 'offline_deterministic';
+}> {
+  const isVitest =
+    typeof process !== 'undefined' && Boolean(process.env?.VITEST);
+  if (typeof fetch !== 'function' || isVitest) {
+    return {
+      candles: generateDeterministicCandles(symbol, 120),
+      usdtIrtRate: fallbackUsdtIrt,
+      dataSource: 'offline_deterministic',
+    };
+  }
+
+  let usdtIrtRate = fallbackUsdtIrt;
+  let liveCandles: OhlcvCandle[] = [];
+
+  const baseAsset = symbol.replace('USDT', '');
+
+  await Promise.all([
+    // 1. Live Tabdeal Public USDT/IRT Ticker (converts Rial to Toman if > 200,000)
+    (async () => {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 2400);
+        const res = await fetch(
+          'https://api.tabdeal.org/r/api/v1/ticker/price?symbol=USDTIRT',
+          { signal: ctrl.signal }
+        );
+        clearTimeout(t);
+        if (res.ok) {
+          const j = (await res.json()) as { price?: string | number };
+          const rawP = Number(j.price || 0);
+          if (rawP > 10000) {
+            usdtIrtRate = rawP > 250000 ? Math.round(rawP / 10) : Math.round(rawP);
+          }
+        }
+      } catch {
+        // Fallback to default USDT/Toman rate when offline or blocked
+      }
+    })(),
+
+    // 2. Live 1H OHLCV Candles (CryptoCompare CORS-friendly public API -> Binance fallback)
+    (async () => {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 2600);
+        const res = await fetch(
+          `https://min-api.cryptocompare.com/data/v2/histohour?fsym=${encodeURIComponent(
+            baseAsset
+          )}&tsym=USDT&limit=119`,
+          { signal: ctrl.signal }
+        );
+        clearTimeout(t);
+        if (res.ok) {
+          const j = (await res.json()) as {
+            Data?: {
+              Data?: Array<{
+                time: number;
+                open: number;
+                high: number;
+                low: number;
+                close: number;
+                volumeto: number;
+              }>;
+            };
+          };
+          const arr = j.Data?.Data || [];
+          if (arr.length >= 40 && arr[arr.length - 1].close > 0) {
+            liveCandles = arr.map((item) => ({
+              timestamp: item.time * 1000,
+              open: item.open,
+              high: item.high,
+              low: item.low,
+              close: item.close,
+              volume: item.volumeto,
+            }));
+            return;
+          }
+        }
+      } catch {
+        // try Binance fallback
+      }
+
+      try {
+        const ctrl2 = new AbortController();
+        const t2 = setTimeout(() => ctrl2.abort(), 2400);
+        const bRes = await fetch(
+          `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(
+            symbol
+          )}&interval=1h&limit=120`,
+          { signal: ctrl2.signal }
+        );
+        clearTimeout(t2);
+        if (bRes.ok) {
+          const rows = (await bRes.json()) as Array<[number, string, string, string, string, string]>;
+          if (Array.isArray(rows) && rows.length >= 40) {
+            liveCandles = rows.map((r) => ({
+              timestamp: Number(r[0]),
+              open: Number(r[1]),
+              high: Number(r[2]),
+              low: Number(r[3]),
+              close: Number(r[4]),
+              volume: Number(r[5]),
+            }));
+          }
+        }
+      } catch {
+        // Offline — use deterministic fallback below
+      }
+    })(),
+  ]);
+
+  if (liveCandles.length >= 40) {
+    return {
+      candles: liveCandles,
+      usdtIrtRate,
+      dataSource: 'live_market',
+    };
+  }
+
+  return {
+    candles: generateDeterministicCandles(symbol, 120),
+    usdtIrtRate,
+    dataSource: 'offline_deterministic',
+  };
+}
+

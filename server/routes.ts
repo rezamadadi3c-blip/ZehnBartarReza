@@ -89,6 +89,7 @@ import {
   closePaperTradePosition,
   computeTechnicalIndicators,
   createDefaultCryptoPortfolio,
+  fetchLiveCryptoMarketData,
   generateDeterministicCandles,
   getFundamentalAndOnChainAnalysis,
   openPaperTradePosition,
@@ -508,16 +509,6 @@ export function createApiRouter(options?: {
     };
 
     const dailyQuests: DailyQuest[] = [
-      {
-        id: 'quest_games',
-        title: 'باشگاه مغز: ۲ بازی شناختی',
-        description: 'امروز حداقل ۲ نوبت بازی تقویت حافظه، تمرکز یا محاسبات انجام دهید.',
-        completed: Number(todayActivity.games_played) >= 2,
-        progress: Math.min(2, Number(todayActivity.games_played)),
-        target: 2,
-        xpReward: 80,
-        targetTab: 'games',
-      },
       {
         id: 'quest_focus',
         title: 'کار عمیق: ۲۵ دقیقه تمرکز متمرکز',
@@ -2951,7 +2942,7 @@ export function createApiRouter(options?: {
   router.get(
     '/crypto/overview',
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const userId = req.user!.userId;
       const rawSym = String(req.query?.symbol || 'BTCUSDT').toUpperCase();
       const symbol: CryptoSymbol = VALID_CRYPTO_SYMBOLS.includes(
@@ -2961,18 +2952,26 @@ export function createApiRouter(options?: {
         : 'BTCUSDT';
 
       const portfolio = loadUserCryptoPortfolio(userId);
-      const candles = generateDeterministicCandles(symbol, 120);
-      const technical = computeTechnicalIndicators(candles, portfolio.usdtIrtRate);
+      const market = await fetchLiveCryptoMarketData(
+        symbol,
+        portfolio.usdtIrtRate
+      );
+      portfolio.usdtIrtRate = market.usdtIrtRate;
+      const technical = computeTechnicalIndicators(
+        market.candles,
+        market.usdtIrtRate
+      );
       const fundamental = getFundamentalAndOnChainAnalysis(symbol);
       const backtest = runStrategyBacktest({
         symbol,
-        candles,
+        candles: market.candles,
         strategy: 'rsi_mean_reversion',
       });
 
       res.json({
         symbol,
-        candles: candles.slice(-48),
+        dataSource: market.dataSource,
+        candles: market.candles.slice(-48),
         technical,
         fundamental,
         backtest,
@@ -2996,7 +2995,7 @@ export function createApiRouter(options?: {
   router.post(
     '/crypto/backtest',
     requireAuth,
-    (req: AuthenticatedRequest, res) => {
+    async (req: AuthenticatedRequest, res) => {
       const rawSym = String(req.body?.symbol || 'BTCUSDT').toUpperCase();
       const symbol: CryptoSymbol = VALID_CRYPTO_SYMBOLS.includes(
         rawSym as CryptoSymbol
@@ -3007,10 +3006,10 @@ export function createApiRouter(options?: {
         req.body?.strategy === 'ema_crossover'
           ? 'ema_crossover'
           : 'rsi_mean_reversion';
-      const candles = generateDeterministicCandles(symbol, 120);
+      const market = await fetchLiveCryptoMarketData(symbol);
       const backtest = runStrategyBacktest({
         symbol,
-        candles,
+        candles: market.candles,
         strategy,
         initialEquityUsdt: Number(req.body?.initialEquityUsdt) || 1000,
         feePercentPerSide:
@@ -3018,7 +3017,7 @@ export function createApiRouter(options?: {
             ? Number(req.body.feePercentPerSide)
             : 0.25,
       });
-      res.json({ backtest });
+      res.json({ backtest, dataSource: market.dataSource });
     }
   );
 

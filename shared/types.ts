@@ -409,11 +409,9 @@ export type AppTab =
   | 'crypto'
   | 'agent'
   | 'dashboard'
-  | 'games'
   | 'focus'
   | 'study'
-  | 'growth'
-  | 'leaderboard';
+  | 'growth';
 
 // ========================================================
 // REZA EXCLUSIVE AI STUDIO (CHATGPT + CLAUDE + VOICE + WEB/TOR)
@@ -747,7 +745,7 @@ export interface CryptoPortfolioState {
 }
 
 export interface FullSystemBackupBundle {
-  backupVersion: '4.0.0';
+  backupVersion: '4.0.0' | '5.0.0';
   exportedAt: string;
   ownerName: string;
   agentState: AgentSystemState;

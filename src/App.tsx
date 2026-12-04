@@ -3,17 +3,16 @@ import {
   Brain,
   Bot,
   LayoutDashboard,
-  Gamepad2,
   Target,
   BookOpen,
   Sparkles,
-  Trophy,
+  CheckSquare,
   Sun,
   Moon,
   LogOut,
-  Flame,
   Download,
   TrendingUp,
+  ShieldCheck,
 } from 'lucide-react';
 import type { AppTab, DashboardData, UserProfile } from '../shared/types';
 import {
@@ -27,12 +26,10 @@ import { RezaAiStudioView } from './components/RezaAiStudioView';
 import { AutonomousAgentView } from './components/AutonomousAgentView';
 import { CryptoQuantView } from './components/CryptoQuantView';
 import { DashboardView } from './components/DashboardView';
-import { GamesHub } from './components/GamesHub';
 import { FocusLabView } from './components/FocusLabView';
 import { StudyAcademyView } from './components/StudyAcademyView';
 import { PersonalGrowthView } from './components/PersonalGrowthView';
-import { LeaderboardView } from './components/LeaderboardView';
-import { formatNumber, toPersianDigits } from './utils/format';
+import { toPersianDigits } from './utils/format';
 
 const NAV_ITEMS: Array<{
   id: AppTab;
@@ -42,57 +39,45 @@ const NAV_ITEMS: Array<{
 }> = [
   {
     id: 'studio',
-    label: 'هوش مصنوعی رضا (صوت + وب)',
+    label: 'دستیار هوشمند رضا (صوت و سند)',
     shortLabel: 'هوش رضا',
     icon: Sparkles,
   },
   {
     id: 'agent',
-    label: 'عامل هوشمند (خودمختار)',
+    label: 'عامل خودمختار و مجوزها',
     shortLabel: 'عامل',
     icon: Bot,
   },
   {
     id: 'crypto',
-    label: 'تحلیل ارز دیجیتال و تبدیل',
+    label: 'تحلیل رمزارز و صرافی تبدیل',
     shortLabel: 'رمزارز',
     icon: TrendingUp,
   },
   {
     id: 'dashboard',
-    label: 'داشبورد شناختی',
-    shortLabel: 'داشبورد',
+    label: 'مرکز فرماندهی و وضعیت',
+    shortLabel: 'فرماندهی',
     icon: LayoutDashboard,
   },
   {
-    id: 'games',
-    label: 'باشگاه مغز (۶ بازی)',
-    shortLabel: 'بازی‌ها',
-    icon: Gamepad2,
-  },
-  {
     id: 'focus',
-    label: 'تمرکز و ذهن‌آگاهی',
-    shortLabel: 'تمرکز',
+    label: 'برنامه‌ریزی و کار عمیق',
+    shortLabel: 'کار عمیق',
     icon: Target,
   },
   {
     id: 'study',
-    label: 'لیتنر و تندخوانی',
-    shortLabel: 'یادگیری',
+    label: 'مرور دانش و فلش‌کارت',
+    shortLabel: 'مرور',
     icon: BookOpen,
   },
   {
     id: 'growth',
-    label: 'عادت‌ها و ژورنال',
+    label: 'عادت‌ها و یادداشت‌های روزانه',
     shortLabel: 'عادت‌ها',
-    icon: Sparkles,
-  },
-  {
-    id: 'leaderboard',
-    label: 'افتخارات و پروفایل',
-    shortLabel: 'افتخارات',
-    icon: Trophy,
+    icon: CheckSquare,
   },
 ];
 
@@ -102,7 +87,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<AppTab>('studio');
   const [bootLoading, setBootLoading] = useState(true);
   const [darkMode, setDarkMode] = useState(true);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled] = useState(true);
 
   const fetchDashboard = useCallback(async () => {
     try {
@@ -119,6 +104,18 @@ export const App: React.FC = () => {
   useEffect(() => {
     const token = getStoredToken();
     if (!token) {
+      // In standalone Android APK mode, auto-sign-in owner immediately so Reza lands right inside his assistant!
+      if (isOfflineStandaloneEnv()) {
+        apiRequest<{ token: string; user: UserProfile }>('/api/auth/demo', {
+          method: 'POST',
+        })
+          .then((res) => {
+            setStoredToken(res.token);
+            return fetchDashboard();
+          })
+          .finally(() => setBootLoading(false));
+        return;
+      }
       setBootLoading(false);
       return;
     }
@@ -139,7 +136,7 @@ export const App: React.FC = () => {
     setStoredToken(null);
     setUser(null);
     setDashboard(null);
-    setActiveTab('dashboard');
+    setActiveTab('studio');
   };
 
   if (bootLoading) {
@@ -149,7 +146,7 @@ export const App: React.FC = () => {
           <Brain className="w-8 h-8 text-white" />
         </div>
         <div className="text-sm font-bold text-slate-300">
-          در حال بارگذاری پلتفرم ذهن برتر...
+          در حال راه‌اندازی دستیار هوشمند ذهن برتر رضا...
         </div>
       </div>
     );
@@ -187,9 +184,11 @@ export const App: React.FC = () => {
               <Brain className="w-6 h-6 text-white" />
             </div>
             <div>
-              <div className="font-black text-lg leading-tight">ذهن برتر</div>
+              <div className="font-black text-base leading-tight">
+                ذهن برتر رضا
+              </div>
               <div className="text-[11px] text-indigo-400 font-semibold">
-                باشگاه جامع شناختی
+                دستیار هوشمند شخصی v5.0
               </div>
             </div>
           </div>
@@ -228,24 +227,13 @@ export const App: React.FC = () => {
                         {toPersianDigits(dashboard.pendingAgentApprovalsCount)}
                       </span>
                     )}
-                  {item.id === 'study' && dashboard.dueFlashcardsCount > 0 && (
-                    <span
-                      className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                        active
-                          ? 'bg-white/25 text-white'
-                          : 'bg-amber-500/20 text-amber-400'
-                      }`}
-                    >
-                      {toPersianDigits(dashboard.dueFlashcardsCount)}
-                    </span>
-                  )}
                 </button>
               );
             })}
           </nav>
         </div>
 
-        {/* Sidebar Bottom User Card */}
+        {/* Sidebar Bottom Owner Card */}
         <div
           className={`p-4 rounded-2xl border space-y-3 ${
             darkMode
@@ -262,8 +250,9 @@ export const App: React.FC = () => {
             </div>
             <div className="min-w-0">
               <div className="font-bold text-xs truncate">{user.displayName}</div>
-              <div className="text-[11px] text-indigo-400 truncate">
-                سطح {toPersianDigits(user.level)} • {user.rankTitle}
+              <div className="text-[11px] text-emerald-400 truncate flex items-center gap-1">
+                <ShieldCheck className="w-3 h-3" />
+                <span>مالک سامانه</span>
               </div>
             </div>
           </div>
@@ -277,7 +266,6 @@ export const App: React.FC = () => {
                   ? 'bg-slate-800 text-amber-300 hover:bg-slate-700'
                   : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
               }`}
-              title="تغییر پوسته شب / روز"
             >
               {darkMode ? (
                 <>
@@ -296,7 +284,6 @@ export const App: React.FC = () => {
               type="button"
               onClick={handleLogout}
               className="p-2 rounded-xl text-xs font-bold text-rose-400 hover:bg-rose-500/15 flex items-center gap-1 cursor-pointer"
-              title="خروج از حساب"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>خروج</span>
@@ -319,16 +306,13 @@ export const App: React.FC = () => {
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-600 to-cyan-500 flex items-center justify-center">
               <Brain className="w-5 h-5 text-white" />
             </div>
-            <span className="font-black text-base">ذهن برتر</span>
+            <span className="font-black text-base">ذهن برتر رضا</span>
           </div>
 
           <div className="hidden lg:block text-xs text-slate-400">
-            شاخص کل ذهن برتر:{' '}
+            وضعیت نظارت انسانی:{' '}
+            <b className="text-emerald-400">تحت کنترل مالک</b> • عادت‌های انجام‌شده امروز:{' '}
             <b className="text-indigo-400">
-              {toPersianDigits(dashboard.radar.overallIndex)} از ۱۰۰
-            </b>{' '}
-            • عادت‌های امروز:{' '}
-            <b className="text-emerald-400">
               {toPersianDigits(dashboard.completedHabitsToday)} از{' '}
               {toPersianDigits(dashboard.totalHabitsCount)}
             </b>
@@ -347,13 +331,6 @@ export const App: React.FC = () => {
                 <span className="sm:hidden">APK</span>
               </a>
             )}
-            <div className="px-3 py-1.5 rounded-xl bg-orange-500/15 text-orange-400 text-xs font-bold flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5" />
-              <span>{toPersianDigits(user.streakDays)} روز</span>
-            </div>
-            <div className="px-3 py-1.5 rounded-xl bg-indigo-500/15 text-indigo-400 text-xs font-bold">
-              {formatNumber(user.xp)} XP
-            </div>
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
@@ -400,15 +377,7 @@ export const App: React.FC = () => {
             <DashboardView
               data={dashboard}
               onNavigate={setActiveTab}
-              darkMode={darkMode}
-            />
-          )}
-          {activeTab === 'games' && (
-            <GamesHub
-              summaries={dashboard.gameSummaries}
-              soundEnabled={soundEnabled}
-              onToggleSound={() => setSoundEnabled((s) => !s)}
-              onScoreSaved={handleUserUpdated}
+              onUserUpdated={handleUserUpdated}
               darkMode={darkMode}
             />
           )}
@@ -433,20 +402,12 @@ export const App: React.FC = () => {
               darkMode={darkMode}
             />
           )}
-          {activeTab === 'leaderboard' && (
-            <LeaderboardView
-              leaderboard={dashboard.leaderboard}
-              currentUser={user}
-              onUserUpdated={handleUserUpdated}
-              darkMode={darkMode}
-            />
-          )}
         </main>
       </div>
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-9 px-0.5 py-1.5 backdrop-blur-lg ${
+        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-7 px-1 py-1.5 backdrop-blur-lg ${
           darkMode
             ? 'bg-slate-950/95 border-slate-800'
             : 'bg-white/95 border-slate-200'

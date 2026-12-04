@@ -50,8 +50,8 @@ describe('Zehn Bartar Full-Stack API Integration', () => {
     const dash = await dashRes.json();
     expect(dash.radar.overallIndex).toBeGreaterThan(20);
     expect(dash.trend14Days).toHaveLength(14);
-    expect(dash.dailyQuests).toHaveLength(4);
-    expect(dash.leaderboard.length).toBeGreaterThanOrEqual(5);
+    expect(dash.dailyQuests).toHaveLength(3);
+    expect(dash.dailyQuests.some((q: { id: string }) => q.id === 'quest_games')).toBe(false);
   });
 
   it('registers a new user, provisions starter content, and records game, leitner, habit & journal actions', async () => {

@@ -208,17 +208,24 @@ def main():
 
     assert apk.is_valid_APK(), "Androguard reports invalid APK"
     assert apk.get_package() == "ir.zehnbartar.app"
-    assert str(apk.get_androidversion_code()) == "4"
-    assert apk.get_androidversion_name() == "4.0.0"
+    assert str(apk.get_androidversion_code()) == "5"
+    assert apk.get_androidversion_name() == "5.0.0"
     assert str(apk.get_min_sdk_version()) == "24"
     assert str(apk.get_target_sdk_version()) == "34"
 
-    # Verify Dalvik classes.dex bytecode
+    # Verify Dalvik classes.dex bytecode (MainActivity + ZehnChromeClient)
     dex = DEX(apk.get_dex())
     classes = [c.get_name() for c in dex.get_classes()]
     assert "Lir/zehnbartar/app/MainActivity;" in classes
+    assert "Lir/zehnbartar/app/ZehnChromeClient;" in classes
     method_names = {m.get_name() for m in dex.get_methods()}
-    for required_method in ("<init>", "onCreate", "onBackPressed"):
+    for required_method in (
+        "<init>",
+        "onCreate",
+        "onBackPressed",
+        "onPermissionRequest",
+        "setAllowUniversalAccessFromFileURLs",
+    ):
         assert required_method in method_names, f"Missing DEX method {required_method}"
 
     aligned = verify_zipalign(raw)
@@ -239,11 +246,14 @@ def main():
     )
     assert leaked_secret is None, "SECURITY VIOLATION: Found leaked key in APK!"
 
-    # Verify offline bundle contents inside APK
+    # Verify Games & Scoring UI were cleanly removed per owner instruction
+    assert "باشگاه مغز (۶ بازی)" not in html, "Games UI still present in bundle!"
+    assert "افتخارات و پروفایل" not in html, "Leaderboard UI still present in bundle!"
+
+    # Verify offline & Cloud AI bundle contents inside APK
     required_markers = [
         "window.__ZEHNBARTAR_STANDALONE__ = true",
         "data:font/woff2;base64,",
-        "sequence_recall",
         "/api/agent/emergency-stop",
         "/api/agent/diagnostics/fault-test",
         "/api/agent/memories",

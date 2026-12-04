@@ -19,7 +19,7 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 const APK_DIRECT_DOWNLOAD_URL =
-  'https://drive.google.com/uc?id=1FisCJX7mVXkdE2rjeV2hLdlYyuGLc6F_&export=download';
+  'https://drive.google.com/uc?id=1NS8XNMxV8YkPW6MbrRBGhhT-76Ob4g7g&export=download';
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
@@ -48,7 +48,7 @@ export default {
         status: 'ok',
         service: 'zehn-bartar-reza',
         app: 'ذهن برتر رضا',
-        version: '4.0.0',
+        version: '5.0.0',
         runtime: 'cloudflare-workers-edge',
         ai: Boolean(env.AI || env.GEMINI_API_KEY || env.OPENROUTER_API_KEY),
         aiBinding: Boolean(env.AI),
@@ -79,14 +79,26 @@ export default {
     }
 
     // 2. Direct Cloud AI Persian Chat Endpoint (Workers AI + Server Secrets ONLY)
-    if (url.pathname === '/api/cloud/chat' && request.method === 'POST') {
+    if (
+      (url.pathname === '/api/cloud/chat' || url.pathname === '/api/chat') &&
+      request.method === 'POST'
+    ) {
       try {
         const body = (await request.json()) as {
           prompt?: string;
+          message?: string;
           systemPrompt?: string;
           history?: Array<{ role: string; content: string }>;
+          messages?: Array<{ role: string; content: string }>;
         };
-        const prompt = String(body.prompt || '').trim();
+        const rawMessages = body.history || body.messages || [];
+        const lastFromArr =
+          rawMessages.length > 0
+            ? rawMessages[rawMessages.length - 1]?.content
+            : '';
+        const prompt = String(
+          body.prompt || body.message || lastFromArr || ''
+        ).trim();
         if (!prompt) {
           return jsonResponse({ error: 'متن پیام الزامی است.' }, 400);
         }
@@ -94,8 +106,8 @@ export default {
         const systemContent =
           body.systemPrompt ||
           'تو دستیار هوشمند شخصی «ذهن برتر رضا» متعلق به رضا مددی هستی. پاسخ‌هایت دقیق، پیوسته، مهندسی‌شده و به زبان فارسی روان باشد.';
-        const recentHistory = Array.isArray(body.history)
-          ? body.history.slice(-16).map((m) => ({
+        const recentHistory = Array.isArray(rawMessages)
+          ? rawMessages.slice(-16).map((m) => ({
               role: m.role === 'assistant' ? 'assistant' : 'user',
               content: String(m.content || '').slice(0, 4000),
             }))

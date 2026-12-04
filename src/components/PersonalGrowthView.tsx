@@ -458,7 +458,7 @@ export const PersonalGrowthView: React.FC<PersonalGrowthViewProps> = ({
             type="submit"
             className="w-full py-3 rounded-2xl bg-gradient-to-l from-rose-600 to-indigo-600 hover:opacity-95 text-white font-bold text-xs cursor-pointer"
           >
-            ذخیره در ژورنال ذهن برتر (+۲۰ XP)
+            ذخیره یادداشت در ژورنال شخصی
           </button>
         </form>
 

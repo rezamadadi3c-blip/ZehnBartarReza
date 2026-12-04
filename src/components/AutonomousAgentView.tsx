@@ -1488,7 +1488,7 @@ export const AutonomousAgentView: React.FC<AutonomousAgentViewProps> = ({
                 disabled={isEmergency}
                 value={featureTitle}
                 onChange={(e) => setFeatureTitle(e.target.value)}
-                placeholder="مثلاً: الگوریتم تنظیم تطبیقی سطح دشواری N-Back"
+                placeholder="مثلاً: ماژول مدیریت ریسک پویا و محاسبه حد ضرر"
                 className={`w-full px-3.5 py-2.5 rounded-xl border text-xs outline-none ${
                   darkMode
                     ? 'bg-slate-950 border-slate-800 text-white'

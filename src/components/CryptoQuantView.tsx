@@ -9,6 +9,7 @@ import {
   Lock,
   Play,
   XCircle,
+  RefreshCw,
 } from 'lucide-react';
 import type {
   CryptoPortfolioState,
@@ -45,6 +46,7 @@ export const CryptoQuantView: React.FC<CryptoQuantViewProps> = ({
     useState<FundamentalAndOnChainSnapshot | null>(null);
   const [backtest, setBacktest] = useState<StrategyBacktestReport | null>(null);
   const [portfolio, setPortfolio] = useState<CryptoPortfolioState | null>(null);
+  const [dataSource, setDataSource] = useState<string>('offline_deterministic');
   const [loading, setLoading] = useState(true);
   const [banner, setBanner] = useState<string | null>(null);
 
@@ -69,6 +71,7 @@ export const CryptoQuantView: React.FC<CryptoQuantViewProps> = ({
     try {
       const data = await apiRequest<{
         symbol: CryptoSymbol;
+        dataSource?: string;
         candles: OhlcvCandle[];
         technical: TechnicalIndicatorsSnapshot;
         fundamental: FundamentalAndOnChainSnapshot;
@@ -76,6 +79,7 @@ export const CryptoQuantView: React.FC<CryptoQuantViewProps> = ({
         portfolio: CryptoPortfolioState;
       }>(`/api/crypto/overview?symbol=${sym}`);
       setCandles(data.candles);
+      if (data.dataSource) setDataSource(data.dataSource);
       setTechnical(data.technical);
       setFundamental(data.fundamental);
       setBacktest(data.backtest);
@@ -256,9 +260,22 @@ export const CryptoQuantView: React.FC<CryptoQuantViewProps> = ({
               <TrendingUp className="w-6 h-6 text-white" />
             </div>
             <div>
-              <h2 className="font-black text-base md:text-lg">
-                ترمینال کوانت ارز دیجیتال و آداپتور صرافی تبدیل
-              </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-black text-base md:text-lg">
+                  ترمینال کوانت ارز دیجیتال و آداپتور صرافی تبدیل
+                </h2>
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                    dataSource === 'live_market'
+                      ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                      : 'bg-slate-500/15 text-slate-300 border-slate-600/40'
+                  }`}
+                >
+                  {dataSource === 'live_market'
+                    ? '🟢 داده زنده بازار و نرخ تبدیل'
+                    : '📴 شبیه‌ساز آفلاین'}
+                </span>
+              </div>
               <p className="text-xs text-slate-400">
                 تحلیل تکنیکال، بنیادی، آن‌چین، مدیریت ریسک، بک‌تست تاریخی و معاملات آزمایشی — معاملات واقعی بدون تأیید صریح مالک قفل است
               </p>
@@ -266,6 +283,14 @@ export const CryptoQuantView: React.FC<CryptoQuantViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => loadOverview(symbol)}
+              className={`p-2 rounded-xl border cursor-pointer ${subBg}`}
+              title="بروزرسانی لحظه‌ای کندل‌ها و نرخ تتر"
+            >
+              <RefreshCw className="w-4 h-4 text-cyan-400" />
+            </button>
             {SYMBOLS.map((s) => (
               <button
                 key={s.id}
@@ -440,13 +465,13 @@ export const CryptoQuantView: React.FC<CryptoQuantViewProps> = ({
               <b>{fundamental.annualInflationPercent}%</b>
             </div>
             <div className={`p-3 rounded-xl border ${subBg}`}>
-              <span className="text-slate-400 block">امتیاز بنیادی</span>
+              <span className="text-slate-400 block">شاخص بنیادی</span>
               <b className="text-indigo-400">
                 {toPersianDigits(fundamental.fundamentalScoreOutOf100)} از ۱۰۰
               </b>
             </div>
             <div className={`p-3 rounded-xl border ${subBg}`}>
-              <span className="text-slate-400 block">امتیاز سلامت آن‌چین</span>
+              <span className="text-slate-400 block">شاخص سلامت آن‌چین</span>
               <b className="text-cyan-400">
                 {toPersianDigits(fundamental.onChainScoreOutOf100)} از ۱۰۰
               </b>
