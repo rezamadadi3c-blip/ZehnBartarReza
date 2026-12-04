@@ -1,6 +1,9 @@
 import type {
   AgentMemoryCategory,
   AgentSystemState,
+  AiConversation,
+  AiPersonaMode,
+  AiStudioState,
   CognitiveRadar,
   DailyQuest,
   DailyTrendPoint,
@@ -15,9 +18,13 @@ import type {
   JournalEntry,
   LeaderboardEntry,
   UserProfile,
+  WebSearchCitation,
+  WebSearchMode,
+  WebSearchResponse,
 } from '../../shared/types';
 import {
   type AgentHostAdapter,
+  assertNotEmergencyStopped,
   autoFixDiagnosticIssue,
   buildAgentProgressReport,
   buildAgentQuickStatus,
@@ -36,6 +43,16 @@ import {
   updateAgentPolicy,
   upsertAgentMemory,
 } from '../../shared/agentEngine';
+import {
+  buildGoogleAppDeepLinks,
+  buildLocalRagCitations,
+  createDefaultAiStudioState,
+  ensureTorApprovalRequest,
+  evaluateSearchSafety,
+  isTorSessionApprovedByOwner,
+  normalizeAndHealAiStudioState,
+  processRezaAiChatTurn,
+} from '../../shared/aiStudioEngine';
 
 const STORAGE_KEY = 'zehnbartar_android_db_v1';
 
@@ -111,6 +128,7 @@ interface LocalDbSchema {
   journals: JournalEntry[];
   dailyActivity: StoredDailyActivity[];
   agentStates?: Record<string, AgentSystemState>;
+  aiStudioStates?: Record<string, AiStudioState>;
   storageIndexes?: string[];
   securityKeys?: Record<string, { version: number; fingerprint: string; rotatedAt: string }>;
 }
@@ -1532,11 +1550,15 @@ export async function handleLocalApiRequest<T>(
   );
   if (approvalDecideMatch && method === 'POST') {
     const aid = Number(approvalDecideMatch[1]);
+    const isApproved =
+      body.approved !== undefined
+        ? Boolean(body.approved)
+        : body.decision === 'approved';
     const next = decideApproval(
       getOrInitAgentState(db, currentUser.id),
       host,
       aid,
-      Boolean(body.approved)
+      isApproved
     );
     db.agentStates![String(currentUser.id)] = next;
     recordActivity(db, currentUser.id, { xp: 15 }, today);
@@ -1776,6 +1798,354 @@ export async function handleLocalApiRequest<T>(
     return {
       state: next,
       report: buildAgentProgressReport(next, host),
+    } as unknown as T;
+  }
+
+  // ========================================================
+  // REZA EXCLUSIVE AI STUDIO ROUTES (OFFLINE ANDROID + EDGE)
+  // ========================================================
+  if (!db.aiStudioStates) {
+    db.aiStudioStates = {};
+  }
+
+  function getOrInitStudioState(agentState: AgentSystemState): AiStudioState {
+    const key = String(currentUser!.id);
+    const ownerFirst = currentUser!.displayName.split(/\s+/)[0] || 'رضا';
+    if (!db.aiStudioStates![key]) {
+      db.aiStudioStates![key] = createDefaultAiStudioState(ownerFirst);
+      saveDb(db);
+    }
+    const healed = normalizeAndHealAiStudioState(
+      db.aiStudioStates![key],
+      ownerFirst,
+      agentState
+    );
+    db.aiStudioStates![key] = healed.state;
+    return healed.state;
+  }
+
+  async function runClientOrOfflineSearch(
+    query: string,
+    mode: WebSearchMode,
+    studioState: AiStudioState,
+    agentState: AgentSystemState
+  ): Promise<WebSearchResponse> {
+    assertNotEmergencyStopped(agentState);
+    const trimmed = query.trim();
+    const googleDirectLinks = buildGoogleAppDeepLinks(trimmed);
+    const now = new Date().toISOString();
+    const torProxyStatus = {
+      daemonReachable: false,
+      host: studioState.config.torSocksHost || '127.0.0.1',
+      port: studioState.config.torSocksPort || 9050,
+      protocol: 'SOCKS5' as const,
+      latencyMs: null,
+      statusMessage:
+        'در حالت مرورگر/اندروید مستقیم، برای مسیریابی Tor از Orbot در سطح سیستم یا سرور محلی Node استفاده کنید.',
+    };
+
+    const safety = evaluateSearchSafety(trimmed);
+    if (!safety.safe) {
+      return {
+        query: trimmed,
+        mode,
+        safetyDecision: 'blocked_policy',
+        safetyReason: safety.reason,
+        googleDirectLinks,
+        torProxyStatus,
+        results: [],
+        executedAt: now,
+      };
+    }
+
+    if (mode === 'hybrid_tor_onion' && !isTorSessionApprovedByOwner(agentState)) {
+      const approval = ensureTorApprovalRequest(agentState, trimmed);
+      return {
+        query: trimmed,
+        mode,
+        safetyDecision: 'awaiting_owner_approval',
+        approvalId: approval.id,
+        googleDirectLinks,
+        torProxyStatus,
+        results: buildLocalRagCitations(trimmed, agentState, 1),
+        executedAt: now,
+      };
+    }
+
+    const results: WebSearchCitation[] = [];
+    let nextId = 1;
+
+    // Attempt live CORS Wikipedia FA search if device has internet
+    if (typeof fetch === 'function') {
+      try {
+        const ctrl = new AbortController();
+        const t = setTimeout(() => ctrl.abort(), 2200);
+        const res = await fetch(
+          `https://fa.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(
+            trimmed
+          )}&utf8=1&format=json&origin=*&srlimit=3`,
+          { signal: ctrl.signal }
+        );
+        clearTimeout(t);
+        if (res.ok) {
+          const wJson = (await res.json()) as {
+            query?: { search?: Array<{ title: string; snippet: string }> };
+          };
+          for (const item of (wJson.query?.search || []).slice(0, 3)) {
+            results.push({
+              id: nextId++,
+              title: `${item.title} — دانشنامه زنده وب`,
+              url: `https://fa.wikipedia.org/wiki/${encodeURIComponent(
+                item.title.replace(/\s+/g, '_')
+              )}`,
+              snippet: item.snippet.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+              sourceType: 'wikipedia_fa',
+            });
+          }
+        }
+      } catch {
+        // Offline device — seamlessly supplement from local RAG below
+      }
+    }
+
+    if (results.length < 2) {
+      results.push(...buildLocalRagCitations(trimmed, agentState, nextId));
+    }
+
+    return {
+      query: trimmed,
+      mode,
+      safetyDecision: 'allowed',
+      googleDirectLinks,
+      torProxyStatus,
+      selfHealingNote:
+        mode === 'hybrid_tor_onion'
+          ? 'مجوز مالک تأیید شد؛ در حالت کلاینت، نتایج پایگاه دانش و پیوندهای امن فعال گردید'
+          : undefined,
+      results,
+      executedAt: now,
+    };
+  }
+
+  if (endpoint === '/api/ai/state' && method === 'GET') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const studioState = getOrInitStudioState(agentState);
+    db.agentStates![String(currentUser.id)] = agentState;
+    saveDb(db);
+    return {
+      studioState,
+      agentState,
+      report: buildAgentProgressReport(agentState, host),
+    } as unknown as T;
+  }
+
+  if (endpoint === '/api/ai/config' && method === 'PUT') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    assertNotEmergencyStopped(agentState);
+    const studioState = getOrInitStudioState(agentState);
+    const merged: AiStudioState = {
+      ...studioState,
+      config: { ...studioState.config, ...body },
+    };
+    const healed = normalizeAndHealAiStudioState(
+      merged,
+      merged.config.ownerName || 'رضا',
+      agentState
+    );
+    db.aiStudioStates![String(currentUser.id)] = healed.state;
+    db.agentStates![String(currentUser.id)] = agentState;
+    saveDb(db);
+    return {
+      studioState: healed.state,
+      healthCheck: healed.healthCheck,
+      agentState,
+    } as unknown as T;
+  }
+
+  if (endpoint === '/api/ai/conversations' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    assertNotEmergencyStopped(agentState);
+    const studioState = getOrInitStudioState(agentState);
+    const now = new Date().toISOString();
+    const personaMode: AiPersonaMode = body.personaMode || 'hybrid_flagship';
+    const conv: AiConversation = {
+      id: `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: String(body.title || 'گفتگوی هوشمند جدید').trim(),
+      pinned: false,
+      personaMode,
+      messages: [],
+      createdAt: now,
+      updatedAt: now,
+    };
+    studioState.conversations.unshift(conv);
+    studioState.activeConversationId = conv.id;
+    db.aiStudioStates![String(currentUser.id)] = studioState;
+    saveDb(db);
+    return { studioState, conversation: conv } as unknown as T;
+  }
+
+  const aiConvSelectMatch = endpoint.match(
+    /^\/api\/ai\/conversations\/([^/]+)\/select$/
+  );
+  if (aiConvSelectMatch && method === 'POST') {
+    const cid = decodeURIComponent(aiConvSelectMatch[1]);
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const studioState = getOrInitStudioState(agentState);
+    if (studioState.conversations.some((c) => c.id === cid)) {
+      studioState.activeConversationId = cid;
+      saveDb(db);
+    }
+    return { studioState } as unknown as T;
+  }
+
+  const aiConvPinMatch = endpoint.match(
+    /^\/api\/ai\/conversations\/([^/]+)\/pin$/
+  );
+  if (aiConvPinMatch && method === 'POST') {
+    const cid = decodeURIComponent(aiConvPinMatch[1]);
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const studioState = getOrInitStudioState(agentState);
+    const found = studioState.conversations.find((c) => c.id === cid);
+    if (found) {
+      found.pinned = !found.pinned;
+      saveDb(db);
+    }
+    return { studioState } as unknown as T;
+  }
+
+  const aiConvDelMatch = endpoint.match(/^\/api\/ai\/conversations\/([^/]+)$/);
+  if (aiConvDelMatch && method === 'DELETE') {
+    const cid = decodeURIComponent(aiConvDelMatch[1]);
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const studioState = getOrInitStudioState(agentState);
+    studioState.conversations = studioState.conversations.filter(
+      (c) => c.id !== cid
+    );
+    const healed = normalizeAndHealAiStudioState(
+      studioState,
+      studioState.config.ownerName,
+      agentState
+    );
+    db.aiStudioStates![String(currentUser.id)] = healed.state;
+    saveDb(db);
+    return { studioState: healed.state } as unknown as T;
+  }
+
+  if (endpoint === '/api/ai/tor/probe' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const studioState = getOrInitStudioState(agentState);
+    return {
+      torProxyStatus: {
+        daemonReachable: false,
+        host: String(body.host || studioState.config.torSocksHost || '127.0.0.1'),
+        port: Number(body.port || studioState.config.torSocksPort || 9050),
+        protocol: 'SOCKS5',
+        latencyMs: null,
+        statusMessage:
+          'در حالت آفلاین/اندروید، برای تونل Tor برنامه Orbot (VPN Mode) را روی گوشی روشن کنید.',
+      },
+    } as unknown as T;
+  }
+
+  if (endpoint === '/api/ai/search' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    const studioState = getOrInitStudioState(agentState);
+    const query = String(body.query || '').trim();
+    const mode: WebSearchMode =
+      body.mode === 'hybrid_tor_onion' ? 'hybrid_tor_onion' : 'surface_google';
+    const search = await runClientOrOfflineSearch(
+      query,
+      mode,
+      studioState,
+      agentState
+    );
+    studioState.searchHistory = [search, ...studioState.searchHistory.slice(0, 24)];
+    db.aiStudioStates![String(currentUser.id)] = studioState;
+    db.agentStates![String(currentUser.id)] = agentState;
+    saveDb(db);
+    return {
+      search,
+      studioState,
+      agentState,
+      report: buildAgentProgressReport(agentState, host),
+    } as unknown as T;
+  }
+
+  if (endpoint === '/api/ai/chat' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    assertNotEmergencyStopped(agentState);
+    const studioState = getOrInitStudioState(agentState);
+    const prompt = String(body.prompt || '').trim();
+    const searchMode: WebSearchMode =
+      body.searchMode === 'hybrid_tor_onion'
+        ? 'hybrid_tor_onion'
+        : body.searchMode === 'surface_google'
+        ? 'surface_google'
+        : 'off';
+
+    let searchRes: WebSearchResponse | null = null;
+    if (searchMode !== 'off') {
+      searchRes = await runClientOrOfflineSearch(
+        prompt,
+        searchMode,
+        studioState,
+        agentState
+      );
+    }
+
+    const turn = processRezaAiChatTurn({
+      studioState,
+      agentState,
+      host,
+      conversationId: body.conversationId ? String(body.conversationId) : undefined,
+      prompt,
+      voiceInput: Boolean(body.voiceInput),
+      personaMode: body.personaMode,
+      searchMode,
+      precomputedSearch: searchRes,
+    });
+
+    db.aiStudioStates![String(currentUser.id)] = turn.studioState;
+    db.agentStates![String(currentUser.id)] = turn.agentState;
+    recordActivity(db, currentUser.id, { xp: 15 }, today);
+    saveDb(db);
+
+    return {
+      studioState: turn.studioState,
+      agentState: turn.agentState,
+      conversation: turn.conversation,
+      userMessage: turn.userMessage,
+      assistantMessage: turn.assistantMessage,
+      triggeredMissionId: turn.triggeredMissionId,
+      pendingApprovalId: turn.pendingApprovalId,
+      report: buildAgentProgressReport(turn.agentState, host),
+      user: toUserProfile(db, currentUser),
+    } as unknown as T;
+  }
+
+  if (endpoint === '/api/ai/heal' && method === 'POST') {
+    const agentState = getOrInitAgentState(db, currentUser.id);
+    assertNotEmergencyStopped(agentState);
+    const rawStudio = getOrInitStudioState(agentState);
+    if (body.injectFault) {
+      rawStudio.config.voiceRate = 88.5;
+      rawStudio.config.torSocksPort = -99;
+      rawStudio.activeConversationId = 'broken_conv_ref';
+    }
+    const healed = normalizeAndHealAiStudioState(
+      rawStudio,
+      rawStudio.config.ownerName || 'رضا',
+      agentState
+    );
+    db.aiStudioStates![String(currentUser.id)] = healed.state;
+    db.agentStates![String(currentUser.id)] = agentState;
+    saveDb(db);
+    return {
+      studioState: healed.state,
+      healthCheck: healed.healthCheck,
+      agentState,
+      report: buildAgentProgressReport(agentState, host),
+      user: toUserProfile(db, currentUser),
     } as unknown as T;
   }
 

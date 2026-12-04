@@ -179,6 +179,8 @@ export type AgentToolName =
   | 'rebalance_leitner_queue'
   | 'scan_and_repair_database'
   | 'synthesize_and_verify_code'
+  | 'web_intelligence_search'
+  | 'gated_tor_network_search'
   | 'gated_financial_transaction'
   | 'gated_security_rotation'
   | 'gated_sensitive_export'
@@ -400,6 +402,7 @@ export interface AgentSystemState {
 }
 
 export type AppTab =
+  | 'studio'
   | 'agent'
   | 'dashboard'
   | 'games'
@@ -407,3 +410,148 @@ export type AppTab =
   | 'study'
   | 'growth'
   | 'leaderboard';
+
+// ========================================================
+// REZA EXCLUSIVE AI STUDIO (CHATGPT + CLAUDE + VOICE + WEB/TOR)
+// ========================================================
+export type WebSearchMode = 'off' | 'surface_google' | 'hybrid_tor_onion';
+
+export type SearchSourceType =
+  | 'google_cse'
+  | 'wikipedia_fa'
+  | 'wikipedia_en'
+  | 'duckduckgo'
+  | 'tor_socks5_onion'
+  | 'local_knowledge_rag';
+
+export interface WebSearchCitation {
+  id: number;
+  title: string;
+  url: string;
+  snippet: string;
+  sourceType: SearchSourceType;
+  verifiedViaProxy?: boolean;
+}
+
+export interface TorProxyStatus {
+  daemonReachable: boolean;
+  host: string;
+  port: number;
+  protocol: 'SOCKS5';
+  latencyMs: number | null;
+  statusMessage: string;
+}
+
+export interface GoogleAppDeepLinks {
+  web: string;
+  scholar: string;
+  news: string;
+  intentUri: string;
+}
+
+export interface WebSearchResponse {
+  query: string;
+  mode: WebSearchMode;
+  safetyDecision: 'allowed' | 'blocked_policy' | 'awaiting_owner_approval';
+  safetyReason?: string;
+  approvalId?: number;
+  googleDirectLinks: GoogleAppDeepLinks;
+  torProxyStatus: TorProxyStatus;
+  selfHealingNote?: string;
+  results: WebSearchCitation[];
+  executedAt: string;
+}
+
+export type AiArtifactType = 'html' | 'svg' | 'markdown' | 'code';
+
+export interface AiArtifact {
+  id: string;
+  title: string;
+  type: AiArtifactType;
+  language: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface AiReasoningStep {
+  step: number;
+  title: string;
+  detail: string;
+  durationMs: number;
+}
+
+export type AiPersonaMode =
+  | 'hybrid_flagship'
+  | 'claude_architect'
+  | 'chatgpt_reasoner'
+  | 'voice_companion';
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+  voiceInput?: boolean;
+  reasoningSteps?: AiReasoningStep[];
+  citations?: WebSearchCitation[];
+  googleLinks?: GoogleAppDeepLinks;
+  torStatus?: TorProxyStatus;
+  artifacts?: AiArtifact[];
+  autonomousMissionId?: number;
+  pendingApprovalId?: number;
+  memoriesStored?: string[];
+  memoriesRecalled?: string[];
+  selfHealedNote?: string;
+  modelUsed: string;
+  createdAt: string;
+}
+
+export interface AiConversation {
+  id: string;
+  title: string;
+  pinned: boolean;
+  personaMode: AiPersonaMode;
+  messages: AiChatMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AiProviderChoice =
+  | 'reza_hybrid_engine'
+  | 'openai'
+  | 'anthropic'
+  | 'google_gemini';
+
+export interface RezaPersonalAiConfig {
+  ownerName: string;
+  customInstructions: string;
+  voiceEnabled: boolean;
+  autoSpeakResponses: boolean;
+  voiceLang: 'fa-IR' | 'en-US';
+  voiceRate: number;
+  voicePitch: number;
+  preferredProvider: AiProviderChoice;
+  openaiApiKey: string;
+  anthropicApiKey: string;
+  geminiApiKey: string;
+  googleCseApiKey: string;
+  googleCseCx: string;
+  torSocksHost: string;
+  torSocksPort: number;
+  approvedTorSessionUntil: string | null;
+}
+
+export interface AiStudioHealthCheck {
+  healthy: boolean;
+  issuesDetected: string[];
+  repairedCount: number;
+  checkedAt: string;
+}
+
+export interface AiStudioState {
+  config: RezaPersonalAiConfig;
+  conversations: AiConversation[];
+  activeConversationId: string;
+  searchHistory: WebSearchResponse[];
+  lastHealthCheck: AiStudioHealthCheck | null;
+}
+

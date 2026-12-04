@@ -5,7 +5,7 @@ export interface CloudflareEnv {
 }
 
 const APK_DIRECT_DOWNLOAD_URL =
-  'https://drive.google.com/uc?id=1i_AJpVl-7o5GxScU_EueQTkAPhUpr4D3&export=download';
+  'https://drive.google.com/uc?id=1_Gqo53BPpCR4eqbJeMv60g1Zi2nxUtX5&export=download';
 
 export default {
   async fetch(request: Request, env: CloudflareEnv): Promise<Response> {
@@ -17,7 +17,7 @@ export default {
         JSON.stringify({
           status: 'ok',
           app: 'ذهن برتر رضا',
-          version: '2.0.0',
+          version: '3.0.0',
           runtime: 'cloudflare-workers-edge',
           timestamp: new Date().toISOString(),
         }),

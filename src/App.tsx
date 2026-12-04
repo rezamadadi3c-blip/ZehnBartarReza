@@ -22,6 +22,7 @@ import {
   setStoredToken,
 } from './api/client';
 import { AuthScreen } from './components/AuthScreen';
+import { RezaAiStudioView } from './components/RezaAiStudioView';
 import { AutonomousAgentView } from './components/AutonomousAgentView';
 import { DashboardView } from './components/DashboardView';
 import { GamesHub } from './components/GamesHub';
@@ -38,9 +39,15 @@ const NAV_ITEMS: Array<{
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   {
+    id: 'studio',
+    label: 'هوش مصنوعی رضا (صوت + وب)',
+    shortLabel: 'هوش رضا',
+    icon: Sparkles,
+  },
+  {
     id: 'agent',
     label: 'عامل هوشمند (خودمختار)',
-    shortLabel: 'عامل هوشمند',
+    shortLabel: 'عامل',
     icon: Bot,
   },
   {
@@ -84,7 +91,7 @@ const NAV_ITEMS: Array<{
 export const App: React.FC = () => {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
-  const [activeTab, setActiveTab] = useState<AppTab>('agent');
+  const [activeTab, setActiveTab] = useState<AppTab>('studio');
   const [bootLoading, setBootLoading] = useState(true);
   const [darkMode, setDarkMode] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -359,7 +366,15 @@ export const App: React.FC = () => {
         </header>
 
         {/* Page View Container */}
-        <main className="flex-1 p-4 md:p-8 max-w-6xl w-full mx-auto">
+        <main className="flex-1 p-4 md:p-6 max-w-7xl w-full mx-auto">
+          {activeTab === 'studio' && (
+            <RezaAiStudioView
+              darkMode={darkMode}
+              onUserUpdate={setUser}
+              onRefreshDashboard={fetchDashboard}
+              onOpenAgentConsole={() => setActiveTab('agent')}
+            />
+          )}
           {activeTab === 'agent' && (
             <AutonomousAgentView
               soundEnabled={soundEnabled}
@@ -417,7 +432,7 @@ export const App: React.FC = () => {
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-7 px-0.5 py-1.5 backdrop-blur-lg ${
+        className={`lg:hidden fixed bottom-0 inset-x-0 z-30 border-t grid grid-cols-8 px-0.5 py-1.5 backdrop-blur-lg ${
           darkMode
             ? 'bg-slate-950/95 border-slate-800'
             : 'bg-white/95 border-slate-200'

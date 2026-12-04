@@ -20,6 +20,9 @@ import type {
   AgentMemoryCategory,
   AgentMemoryItem,
   AgentSystemState,
+  AiConversation,
+  AiPersonaMode,
+  AiStudioState,
   CognitiveRadar,
   DailyQuest,
   DailyTrendPoint,
@@ -33,10 +36,12 @@ import type {
   HabitItem,
   JournalEntry,
   LeaderboardEntry,
+  WebSearchMode,
 } from '../shared/types.js';
 import {
   type AgentHostAdapter,
   EmergencyStopActiveError,
+  assertNotEmergencyStopped,
   autoFixDiagnosticIssue,
   buildAgentProgressReport,
   buildAgentQuickStatus,
@@ -55,6 +60,17 @@ import {
   updateAgentPolicy,
   upsertAgentMemory,
 } from '../shared/agentEngine.js';
+import {
+  createDefaultAiStudioState,
+  normalizeAndHealAiStudioState,
+  processRezaAiChatTurn,
+} from '../shared/aiStudioEngine.js';
+import { probeTorSocks5 } from './socks5.js';
+import {
+  type WebSearchTestOverrides,
+  callOptionalExternalLlm,
+  executeServerWebSearch,
+} from './webSearch.js';
 
 const VALID_GAMES: GameType[] = [
   'memory_matrix',
@@ -73,7 +89,9 @@ const LEITNER_INTERVAL_DAYS: Record<number, number> = {
   5: 16,
 };
 
-export function createApiRouter(): Router {
+export function createApiRouter(options?: {
+  searchOverrides?: WebSearchTestOverrides;
+}): Router {
   const router = Router();
 
   router.get('/health', (_req, res) => {
@@ -1728,7 +1746,10 @@ export function createApiRouter(): Router {
       const db = getDb();
       const userId = req.user!.userId;
       const approvalId = Number(req.params.id);
-      const approved = Boolean(req.body?.approved);
+      const approved =
+        req.body?.approved !== undefined
+          ? Boolean(req.body.approved)
+          : req.body?.decision === 'approved';
       try {
         const host = createSqliteAgentHost(userId);
         const next = decideApproval(
@@ -2061,6 +2082,388 @@ export function createApiRouter(): Router {
       state: next,
       report: buildAgentProgressReport(next, host),
     });
+  });
+
+  // ========================================================
+  // REZA EXCLUSIVE AI STUDIO ROUTES (/api/ai/*)
+  // ========================================================
+  function loadUserAiStudioState(
+    userId: number,
+    agentState?: AgentSystemState
+  ): AiStudioState {
+    const db = getDb();
+    const userProfile = getUserProfileById(db, userId);
+    const ownerFirst = userProfile?.displayName?.split(/\s+/)[0] || 'رضا';
+
+    const row = db
+      .prepare(`SELECT state_json FROM ai_studio_states WHERE user_id = ?`)
+      .get(userId) as { state_json: string } | undefined;
+
+    if (!row) {
+      const fresh = createDefaultAiStudioState(ownerFirst);
+      db.prepare(
+        `INSERT INTO ai_studio_states (user_id, state_json, updated_at) VALUES (?, ?, datetime('now'))`
+      ).run(userId, JSON.stringify(fresh));
+      return fresh;
+    }
+
+    try {
+      const parsed = JSON.parse(row.state_json) as Partial<AiStudioState>;
+      const healed = normalizeAndHealAiStudioState(parsed, ownerFirst, agentState);
+      if (healed.healthCheck.repairedCount > 0) {
+        saveUserAiStudioState(userId, healed.state);
+      }
+      return healed.state;
+    } catch {
+      const recovered = createDefaultAiStudioState(ownerFirst);
+      recovered.lastHealthCheck = {
+        healthy: false,
+        issuesDetected: ['فایل JSON وضعیت استودیو آسیب‌دیده بود و به‌صورت خودکار بازسازی شد.'],
+        repairedCount: 1,
+        checkedAt: new Date().toISOString(),
+      };
+      if (agentState) {
+        agentState.telemetry.selfHealedErrorsCount += 1;
+      }
+      saveUserAiStudioState(userId, recovered);
+      return recovered;
+    }
+  }
+
+  function saveUserAiStudioState(userId: number, studio: AiStudioState): void {
+    const db = getDb();
+    db.prepare(
+      `INSERT INTO ai_studio_states (user_id, state_json, updated_at)
+       VALUES (?, ?, datetime('now'))
+       ON CONFLICT(user_id) DO UPDATE SET
+         state_json = excluded.state_json,
+         updated_at = datetime('now')`
+    ).run(userId, JSON.stringify(studio));
+  }
+
+  router.get('/ai/state', requireAuth, (req: AuthenticatedRequest, res) => {
+    const userId = req.user!.userId;
+    const host = createSqliteAgentHost(userId);
+    const agentState = loadUserAgentState(userId);
+    const studioState = loadUserAiStudioState(userId, agentState);
+    saveUserAgentState(userId, agentState);
+    res.json({
+      studioState,
+      agentState,
+      report: buildAgentProgressReport(agentState, host),
+    });
+  });
+
+  router.put('/ai/config', requireAuth, (req: AuthenticatedRequest, res) => {
+    const userId = req.user!.userId;
+    try {
+      const agentState = loadUserAgentState(userId);
+      assertNotEmergencyStopped(agentState);
+      const current = loadUserAiStudioState(userId, agentState);
+      const merged: AiStudioState = {
+        ...current,
+        config: {
+          ...current.config,
+          ...(req.body ?? {}),
+        },
+      };
+      const healed = normalizeAndHealAiStudioState(
+        merged,
+        merged.config.ownerName || 'رضا',
+        agentState
+      );
+      saveUserAiStudioState(userId, healed.state);
+      saveUserAgentState(userId, agentState);
+      res.json({
+        studioState: healed.state,
+        healthCheck: healed.healthCheck,
+        agentState,
+      });
+    } catch (err) {
+      sendAgentError(res, err);
+    }
+  });
+
+  router.post(
+    '/ai/conversations',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      try {
+        const agentState = loadUserAgentState(userId);
+        assertNotEmergencyStopped(agentState);
+        const studio = loadUserAiStudioState(userId, agentState);
+        const now = new Date().toISOString();
+        const validPersonas: AiPersonaMode[] = [
+          'hybrid_flagship',
+          'claude_architect',
+          'chatgpt_reasoner',
+          'voice_companion',
+        ];
+        const personaMode: AiPersonaMode = validPersonas.includes(
+          req.body?.personaMode
+        )
+          ? req.body.personaMode
+          : 'hybrid_flagship';
+
+        const conv: AiConversation = {
+          id: `conv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          title: String(req.body?.title || 'گفتگوی هوشمند جدید').trim(),
+          pinned: false,
+          personaMode,
+          messages: [],
+          createdAt: now,
+          updatedAt: now,
+        };
+        studio.conversations.unshift(conv);
+        studio.activeConversationId = conv.id;
+        saveUserAiStudioState(userId, studio);
+        res.status(201).json({ studioState: studio, conversation: conv });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  router.post(
+    '/ai/conversations/:id/select',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      const convId = String(req.params.id);
+      const studio = loadUserAiStudioState(userId);
+      if (studio.conversations.some((c) => c.id === convId)) {
+        studio.activeConversationId = convId;
+        saveUserAiStudioState(userId, studio);
+      }
+      res.json({ studioState: studio });
+    }
+  );
+
+  router.post(
+    '/ai/conversations/:id/pin',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      const convId = String(req.params.id);
+      const studio = loadUserAiStudioState(userId);
+      const found = studio.conversations.find((c) => c.id === convId);
+      if (found) {
+        found.pinned = !found.pinned;
+        saveUserAiStudioState(userId, studio);
+      }
+      res.json({ studioState: studio });
+    }
+  );
+
+  router.delete(
+    '/ai/conversations/:id',
+    requireAuth,
+    (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      const convId = String(req.params.id);
+      const agentState = loadUserAgentState(userId);
+      const studio = loadUserAiStudioState(userId, agentState);
+      studio.conversations = studio.conversations.filter((c) => c.id !== convId);
+      const healed = normalizeAndHealAiStudioState(
+        studio,
+        studio.config.ownerName,
+        agentState
+      );
+      saveUserAiStudioState(userId, healed.state);
+      res.json({ studioState: healed.state });
+    }
+  );
+
+  router.post(
+    '/ai/tor/probe',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      const studio = loadUserAiStudioState(userId);
+      const host = String(
+        req.body?.host || studio.config.torSocksHost || '127.0.0.1'
+      ).trim();
+      const port = Number(req.body?.port || studio.config.torSocksPort || 9050);
+      const status = await probeTorSocks5(host, port, 1500);
+      res.json({ torProxyStatus: status });
+    }
+  );
+
+  router.post(
+    '/ai/search',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const userId = req.user!.userId;
+      const query = String(req.body?.query || '').trim();
+      const mode: WebSearchMode =
+        req.body?.mode === 'hybrid_tor_onion'
+          ? 'hybrid_tor_onion'
+          : 'surface_google';
+
+      if (!query) {
+        res.status(400).json({ error: 'عبارت جستجو الزامی است.' });
+        return;
+      }
+
+      try {
+        const host = createSqliteAgentHost(userId);
+        const agentState = loadUserAgentState(userId);
+        const studioState = loadUserAiStudioState(userId, agentState);
+
+        const search = await executeServerWebSearch({
+          query,
+          mode,
+          config: studioState.config,
+          agentState,
+          overrides: options?.searchOverrides,
+        });
+
+        studioState.searchHistory = [
+          search,
+          ...studioState.searchHistory.slice(0, 24),
+        ];
+        saveUserAiStudioState(userId, studioState);
+        saveUserAgentState(userId, agentState);
+
+        res.json({
+          search,
+          studioState,
+          agentState,
+          report: buildAgentProgressReport(agentState, host),
+        });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  router.post(
+    '/ai/chat',
+    requireAuth,
+    async (req: AuthenticatedRequest, res) => {
+      const db = getDb();
+      const userId = req.user!.userId;
+      const prompt = String(req.body?.prompt || '').trim();
+
+      if (!prompt) {
+        res.status(400).json({ error: 'متن پیام یا فرمان صوتی الزامی است.' });
+        return;
+      }
+
+      try {
+        const host = createSqliteAgentHost(userId);
+        const agentState = loadUserAgentState(userId);
+        assertNotEmergencyStopped(agentState);
+        const studioState = loadUserAiStudioState(userId, agentState);
+
+        const searchMode: WebSearchMode =
+          req.body?.searchMode === 'hybrid_tor_onion'
+            ? 'hybrid_tor_onion'
+            : req.body?.searchMode === 'surface_google'
+            ? 'surface_google'
+            : 'off';
+
+        let searchRes = null;
+        if (searchMode !== 'off') {
+          searchRes = await executeServerWebSearch({
+            query: prompt,
+            mode: searchMode,
+            config: studioState.config,
+            agentState,
+            overrides: options?.searchOverrides,
+          });
+        }
+
+        const externalLlmReply = await callOptionalExternalLlm({
+          config: studioState.config,
+          prompt,
+          searchContext: searchRes,
+        });
+
+        const turn = processRezaAiChatTurn({
+          studioState,
+          agentState,
+          host,
+          conversationId: req.body?.conversationId
+            ? String(req.body.conversationId)
+            : undefined,
+          prompt,
+          voiceInput: Boolean(req.body?.voiceInput),
+          personaMode: req.body?.personaMode,
+          searchMode,
+          precomputedSearch: searchRes,
+          externalLlmReply,
+        });
+
+        saveUserAiStudioState(userId, turn.studioState);
+        saveUserAgentState(userId, turn.agentState);
+        recordDailyActivity(db, userId, { xp: 15 });
+
+        res.status(201).json({
+          studioState: turn.studioState,
+          agentState: turn.agentState,
+          conversation: turn.conversation,
+          userMessage: turn.userMessage,
+          assistantMessage: turn.assistantMessage,
+          triggeredMissionId: turn.triggeredMissionId,
+          pendingApprovalId: turn.pendingApprovalId,
+          report: buildAgentProgressReport(turn.agentState, host),
+          user: getUserProfileById(db, userId)!,
+        });
+      } catch (err) {
+        sendAgentError(res, err);
+      }
+    }
+  );
+
+  router.post('/ai/heal', requireAuth, (req: AuthenticatedRequest, res) => {
+    const db = getDb();
+    const userId = req.user!.userId;
+    try {
+      const host = createSqliteAgentHost(userId);
+      const agentState = loadUserAgentState(userId);
+      assertNotEmergencyStopped(agentState);
+      const rawStudio = loadUserAiStudioState(userId);
+
+      if (req.body?.injectFault) {
+        // Inject real structural faults to verify automatic error detection & self-healing
+        rawStudio.config.voiceRate = 99.9;
+        rawStudio.config.torSocksPort = -50;
+        rawStudio.activeConversationId = 'non_existent_orphan_id';
+        if (rawStudio.conversations[0]?.messages.length >= 1) {
+          const dupId = rawStudio.conversations[0].messages[0].id;
+          rawStudio.conversations[0].messages.push({
+            id: dupId,
+            role: 'system',
+            content: '   ',
+            modelUsed: 'fault-test',
+            createdAt: new Date().toISOString(),
+          });
+        }
+      }
+
+      const healed = normalizeAndHealAiStudioState(
+        rawStudio,
+        rawStudio.config.ownerName || 'رضا',
+        agentState
+      );
+      saveUserAiStudioState(userId, healed.state);
+      saveUserAgentState(userId, agentState);
+      if (healed.healthCheck.repairedCount > 0) {
+        recordDailyActivity(db, userId, { xp: 20 });
+      }
+
+      res.json({
+        studioState: healed.state,
+        healthCheck: healed.healthCheck,
+        agentState,
+        report: buildAgentProgressReport(agentState, host),
+        user: getUserProfileById(db, userId)!,
+      });
+    } catch (err) {
+      sendAgentError(res, err);
+    }
   });
 
   return router;

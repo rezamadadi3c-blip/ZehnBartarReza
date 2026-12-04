@@ -207,8 +207,8 @@ def main():
 
     assert apk.is_valid_APK(), "Androguard reports invalid APK"
     assert apk.get_package() == "ir.zehnbartar.app"
-    assert str(apk.get_androidversion_code()) == "2"
-    assert apk.get_androidversion_name() == "2.0.0"
+    assert str(apk.get_androidversion_code()) == "3"
+    assert apk.get_androidversion_name() == "3.0.0"
     assert str(apk.get_min_sdk_version()) == "24"
     assert str(apk.get_target_sdk_version()) == "34"
 
@@ -240,6 +240,9 @@ def main():
         "/api/agent/diagnostics/fault-test",
         "/api/agent/memories",
         "/api/agent/report",
+        "/api/ai/chat",
+        "/api/ai/search",
+        "hybrid_tor_onion",
     ]
     for marker in required_markers:
         assert marker in html, f"Missing marker in APK HTML bundle: {marker}"

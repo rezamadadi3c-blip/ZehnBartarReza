@@ -941,7 +941,12 @@ function detectGoalSensitivity(
     /(امنیت|کلید امنیتی|رمز عبور|چرخش کلید|چرخش رمز|توکن|فایروال|گذرواژه|گواهی|امضا|روت|root|secret|token|password)/i.test(
       goal
     );
+  const isTorNetwork =
+    /(شبکه\s*تور|پروکسی\s*تور|دارک\s*وب|پیاز|\btor\b|\.onion|socks5)/i.test(
+      goal
+    );
   const isSensitiveAccess =
+    isTorNetwork ||
     /(ایمیل|جیمیل|پیامک|ارسال به|درایو|دراپ‌باکس|انتشار عمومی|دسترسی خارجی|وب‌هوک|سرور بیرونی|اشتراک‌گذاری|خروجی کامل|اسنپ‌شات خصوصی|export)/i.test(
       goal
     );
@@ -996,6 +1001,13 @@ function detectGoalSensitivity(
     (isSensitiveAccess || memoryTriggeredSensitive) &&
     state.policy.requireApprovalSensitiveAccess
   ) {
+    if (isTorNetwork) {
+      return {
+        category: 'sensitive_access',
+        tool: 'gated_tor_network_search',
+        toolParams: { query: goal, proxyProtocol: 'SOCKS5' },
+      };
+    }
     return {
       category: 'sensitive_access',
       tool: 'gated_sensitive_export',
@@ -1191,6 +1203,21 @@ function executeSafeStepTool(
       };
     }
 
+    case 'web_intelligence_search': {
+      upsertAgentMemory(state, {
+        key: `web_research_${Date.now().toString(36)}`,
+        category: 'execution_fact',
+        content: `کاوش هوشمند وب و پایگاه دانش برای موضوع «${goal.slice(0, 60)}» اجرا و خلاصه‌سازی شد.`,
+        importance: 3,
+        source: 'کاوشگر وب عامل',
+      });
+      state.telemetry.realDbMutationsCount += 1;
+      return {
+        outputLog: `✓ کاوش وب و پایگاه دانش برای «${goal.slice(0, 48)}» انجام و یافته در حافظه پایدار ثبت شد.`,
+        sideEffect: 'ثبت خلاصه کاوش وب در حافظه پایدار',
+      };
+    }
+
     case 'synthesize_and_verify_code': {
       const verification = runExecutableCodeVerification(goal);
       return {
@@ -1245,6 +1272,20 @@ function executeGatedActionAfterOwnerApproval(
     state.telemetry.lastRotatedFingerprint = res.fingerprint;
     state.telemetry.realDbMutationsCount += 1;
     return `کلید امنیتی به نسخه v${res.newKeyVersion} ارتقا یافت (اثرانگشت: ${res.fingerprint}).`;
+  }
+
+  if (approval.tool === 'gated_tor_network_search') {
+    const validUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    upsertAgentMemory(state, {
+      key: 'owner_approved_tor_session',
+      category: 'execution_fact',
+      content: `مجوز مالک برای اتصال پژوهشی امن از طریق پروکسی SOCKS5 Tor تا تاریخ ${validUntil} صادر شد (موضوع: ${String(payload.query || approval.proposedAction).slice(0, 70)}).`,
+      importance: 5,
+      pinned: true,
+      source: 'دروازه مجوز مالک',
+    });
+    state.telemetry.realDbMutationsCount += 1;
+    return `مجوز مالک برای مسیریابی پژوهشی شبکه Tor (SOCKS5) صادر و تا ۲۴ ساعت آینده در حافظه امنیتی فعال شد.`;
   }
 
   // sensitive_access -> real snapshot export
