@@ -1,0 +1,19 @@
+{
+  "name": "ذهن برتر رضا | دستیار هوشمند شخصی و اجرایی",
+  "short_name": "ذهن برتر رضا",
+  "description": "دستیار هوشمند شخصی متصل به Cloud AI، مکالمه صوتی بدون دست، تحلیل تصویر و اسناد، عامل خودمختار و تحلیل کوانت ارز دیجیتال و صرافی تبدیل",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "fa-IR",
+  "background_color": "#090d16",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
