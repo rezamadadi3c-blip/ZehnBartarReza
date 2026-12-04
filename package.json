@@ -5,8 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "NODE_NO_WARNINGS=1 tsx server/index.ts",
+    "build:client": "vite build",
     "build": "vite build && tsc -p tsconfig.server.json",
     "start": "NODE_ENV=production NODE_NO_WARNINGS=1 node dist/server/index.js",
+    "cf:deploy": "npx wrangler deploy",
+    "cf:preview": "npx wrangler versions upload",
     "test": "NODE_NO_WARNINGS=1 vitest run",
     "typecheck": "tsc --noEmit"
   },

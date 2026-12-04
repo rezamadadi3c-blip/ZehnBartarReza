@@ -1,6 +1,7 @@
 import { handleLocalApiRequest } from './localBackend';
 
 const TOKEN_STORAGE_KEY = 'zehnbartar_auth_token';
+let edgeStandaloneMode = false;
 
 declare global {
   interface Window {
@@ -51,8 +52,12 @@ export async function apiRequest<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
-  // Native Android APK / standalone file mode uses persistent local database engine
-  if (isOfflineStandaloneEnv() || (token && token.startsWith('local:'))) {
+  // Native Android APK / standalone file mode / Cloudflare Edge mode uses persistent local database engine
+  if (
+    edgeStandaloneMode ||
+    isOfflineStandaloneEnv() ||
+    (token && token.startsWith('local:'))
+  ) {
     return handleLocalApiRequest<T>(endpoint, { ...options, headers });
   }
 
@@ -62,7 +67,31 @@ export async function apiRequest<T>(
       headers,
     });
 
+    const contentType = response.headers.get('content-type') || '';
+    const isExplicitEdgeFallback =
+      response.headers.get('x-zehnbartar-fallback') === 'local-engine';
+
+    if (isExplicitEdgeFallback) {
+      edgeStandaloneMode = true;
+      return handleLocalApiRequest<T>(endpoint, { ...options, headers });
+    }
+
+    // Static hosting SPA fallback (returns index.html or non-JSON 404/405 for /api/*)
+    if (
+      endpoint.startsWith('/api/') &&
+      !contentType.includes('application/json') &&
+      (response.ok || response.status === 404 || response.status === 405)
+    ) {
+      edgeStandaloneMode = true;
+      return handleLocalApiRequest<T>(endpoint, { ...options, headers });
+    }
+
     const data = await response.json().catch(() => ({}));
+    if (data?.standaloneFallback) {
+      edgeStandaloneMode = true;
+      return handleLocalApiRequest<T>(endpoint, { ...options, headers });
+    }
+
     if (!response.ok) {
       throw new Error(data?.error || 'خطایی در ارتباط با سرور رخ داد.');
     }
