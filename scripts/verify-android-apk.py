@@ -222,9 +222,7 @@ def main():
     for required_method in (
         "<init>",
         "onCreate",
-        "onInit",
         "onDestroy",
-        "onActivityResult",
         "handleBridge",
         "onBackPressed",
         "onPermissionRequest",
@@ -232,16 +230,13 @@ def main():
     ):
         assert required_method in method_names, f"Missing DEX method {required_method}"
 
-    # Verify voice-critical string references exist in DEX string pool
+    # Verify bridge-critical string references exist in DEX string pool
     dex_strings = set(dex.get_strings())
     for required_str in (
-        "speak",
-        "startActivityForResult",
-        "NATIVE_TTS_READY",
-        "__ZEHN_TTS_SPEAK__",
-        "__ZEHN_STT_START__",
-        "android.speech.action.RECOGNIZE_SPEECH",
-        "Landroid/speech/tts/TextToSpeech;",
+        "__ZEHN_",
+        "handleBridge",
+        "onJsPrompt",
+        "file:///android_asset/www/index.html",
     ):
         assert required_str in dex_strings, f"Missing DEX string ref {required_str}"
 
