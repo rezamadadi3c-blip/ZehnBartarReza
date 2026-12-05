@@ -50,6 +50,15 @@ import type {
 } from '../../shared/types';
 import { apiRequest } from '../api/client';
 import { toPersianDigits } from '../utils/format';
+import {
+  diagnoseVoiceCapabilities,
+  speakPersianText,
+  startPersianVoiceInput,
+  stopAllPersianSpeech,
+  type ActiveTtsEngine,
+  type ActiveVoiceRecognitionHandle,
+  type VoiceDiagnosticReport,
+} from '../utils/persianVoiceEngine';
 
 interface RezaAiStudioViewProps {
   darkMode: boolean;
@@ -159,9 +168,10 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [interimTranscript, setInterimTranscript] = useState('');
   const [simulatedVoiceText, setSimulatedVoiceText] = useState('');
+  const [voiceDiag, setVoiceDiag] = useState<VoiceDiagnosticReport | null>(null);
+  const [lastTtsEngine, setLastTtsEngine] = useState<ActiveTtsEngine>('none');
 
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceHandleRef = useRef<ActiveVoiceRecognitionHandle | null>(null);
   const handsFreeRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
@@ -199,19 +209,17 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
       if (activeConv) {
         setPersonaMode(activeConv.personaMode);
       }
-      // Probe live Cloud Worker health asynchronously
+      // Probe live Cloud Worker & Multi-Layer Persian Voice Capabilities asynchronously
       const workerBase = data.studioState.config.cloudWorkerUrl?.replace(
         /\/$/,
         ''
       );
-      if (workerBase && typeof fetch === 'function') {
-        const ctrl = new AbortController();
-        const t = setTimeout(() => ctrl.abort(), 3000);
-        fetch(`${workerBase}/api/health`, { signal: ctrl.signal })
-          .then((r) => setCloudWorkerOnline(r.ok))
-          .catch(() => setCloudWorkerOnline(false))
-          .finally(() => clearTimeout(t));
-      }
+      diagnoseVoiceCapabilities(workerBase)
+        .then((diag) => {
+          setVoiceDiag(diag);
+          setCloudWorkerOnline(diag.cloudWorkerReachable);
+        })
+        .catch(() => setCloudWorkerOnline(false));
       setErrorBanner(null);
     } catch (err) {
       setErrorBanner(
@@ -231,9 +239,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
   }, [studioState?.activeConversationId, studioState?.conversations]);
 
   const stopAllSpeech = useCallback(() => {
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-    }
+    stopAllPersianSpeech();
     setIsSpeaking(false);
     setSpeakingMsgId(null);
   }, []);
@@ -242,55 +248,39 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
 
   const speakText = useCallback(
     (text: string, msgId?: string, autoResumeMic = false) => {
-      if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-        showToast('مرورگر فعلی خروجی سنتز گفتار (TTS) ندارد.');
-        return;
-      }
-      stopAllSpeech();
-      const cleaned = stripMarkdownForSpeech(text);
-      if (!cleaned) return;
-
-      const utter = new SpeechSynthesisUtterance(cleaned);
       const cfg = studioState?.config;
-      utter.lang = cfg?.voiceLang || 'fa-IR';
-      utter.rate = cfg?.voiceRate || 1.05;
-      utter.pitch = cfg?.voicePitch || 1.0;
-
-      const voices = window.speechSynthesis.getVoices();
-      const preferred =
-        voices.find((v) => v.lang.toLowerCase().startsWith('fa')) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('ar')) ||
-        voices.find((v) => v.lang.toLowerCase().startsWith('en'));
-      if (preferred && utter.lang === 'fa-IR' && preferred.lang.startsWith('fa')) {
-        utter.voice = preferred;
-      }
-
-      utter.onstart = () => {
-        setIsSpeaking(true);
-        if (msgId) setSpeakingMsgId(msgId);
-      };
-      utter.onend = () => {
-        setIsSpeaking(false);
-        setSpeakingMsgId(null);
-        // Hands-Free Loop: automatically resume listening after finishing voice reply
-        if (autoResumeMic && handsFreeRef.current) {
-          setTimeout(() => startListeningOnceRef.current(), 350);
-        }
-      };
-      utter.onerror = () => {
-        setIsSpeaking(false);
-        setSpeakingMsgId(null);
-      };
-
-      window.speechSynthesis.speak(utter);
+      void speakPersianText({
+        text,
+        lang: cfg?.voiceLang || 'fa-IR',
+        rate: cfg?.voiceRate || 1.05,
+        pitch: cfg?.voicePitch || 1.0,
+        cloudWorkerUrl: cfg?.cloudWorkerUrl,
+        onStart: (eng) => {
+          setLastTtsEngine(eng);
+          setIsSpeaking(true);
+          if (msgId) setSpeakingMsgId(msgId);
+        },
+        onEnd: () => {
+          setIsSpeaking(false);
+          setSpeakingMsgId(null);
+          if (autoResumeMic && handsFreeRef.current) {
+            setTimeout(() => startListeningOnceRef.current(), 350);
+          }
+        },
+        onError: (reason) => {
+          setIsSpeaking(false);
+          setSpeakingMsgId(null);
+          showToast(reason);
+        },
+      });
     },
-    [studioState?.config, stopAllSpeech, showToast]
+    [studioState?.config, showToast]
   );
 
   useEffect(() => {
     return () => {
       stopAllSpeech();
-      recognitionRef.current?.stop();
+      voiceHandleRef.current?.stop();
     };
   }, [stopAllSpeech]);
 
@@ -401,133 +391,96 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
 
   const toggleVoiceListening = useCallback(async () => {
     if (isListening) {
-      recognitionRef.current?.stop();
-      if (
-        mediaRecorderRef.current &&
-        mediaRecorderRef.current.state !== 'inactive'
-      ) {
-        mediaRecorderRef.current.stop();
-      }
+      voiceHandleRef.current?.stop();
+      voiceHandleRef.current = null;
       setIsListening(false);
+      setInterimTranscript('');
       return;
     }
 
     stopAllSpeech();
-    const SpeechRec = getBrowserSpeechRecognition();
-    if (!SpeechRec) {
-      // Fallback for Android WebView: capture real audio via MediaRecorder -> Cloud Whisper STT
-      if (
-        typeof navigator !== 'undefined' &&
-        navigator.mediaDevices?.getUserMedia &&
-        typeof MediaRecorder !== 'undefined'
-      ) {
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            audio: true,
-          });
-          const recorder = new MediaRecorder(stream);
-          const chunks: BlobPart[] = [];
-          recorder.ondataavailable = (ev) => {
-            if (ev.data.size > 0) chunks.push(ev.data);
-          };
-          recorder.onstop = async () => {
-            stream.getTracks().forEach((tr) => tr.stop());
-            setIsListening(false);
-            setInterimTranscript('');
-            const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
-            const reader = new FileReader();
-            reader.onload = async () => {
-              const base64Audio = String(reader.result || '');
-              const workerBase = (
-                studioState?.config.cloudWorkerUrl ||
-                'https://zehn-bartar-reza.reza-madadi-3c.workers.dev'
-              ).replace(/\/$/, '');
-              for (const ep of ['/api/cloud/transcribe', '/api/transcribe']) {
-                try {
-                  const r = await fetch(`${workerBase}${ep}`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ base64Audio }),
-                  });
-                  if (r.ok) {
-                    const j = (await r.json()) as {
-                      text?: string;
-                      transcript?: string;
-                    };
-                    const spoken = (j.text || j.transcript || '').trim();
-                    if (spoken) {
-                      handleSendMessage(spoken, true);
-                      return;
-                    }
-                  }
-                } catch {
-                  // try next endpoint
-                }
-              }
-              showToast('ضبط صوتی انجام شد؛ برای رونویسی ابری اتصال اینترنت را بررسی کنید.');
-            };
-            reader.readAsDataURL(blob);
-          };
-          mediaRecorderRef.current = recorder;
-          setInterimTranscript('🎙️ در حال ضبط صدا (برای ارسال مجدداً ضربه بزنید)...');
-          setIsListening(true);
-          recorder.start();
-          return;
-        } catch {
-          // Microphone permission not yet granted
-        }
-      }
+    setInterimTranscript('');
+    setIsListening(true);
 
-      showToast('پنجره فرمان صوتی باز شد.');
+    const handle = await startPersianVoiceInput({
+      lang: studioState?.config.voiceLang || 'fa-IR',
+      cloudWorkerUrl: studioState?.config.cloudWorkerUrl,
+      onInterim: (txt) => setInterimTranscript(txt),
+      onFinalResult: (spoken) => {
+        setIsListening(false);
+        setInterimTranscript('');
+        if (spoken.trim()) {
+          handleSendMessage(spoken.trim(), true);
+        }
+      },
+      onError: (msg) => {
+        setIsListening(false);
+        setInterimTranscript('');
+        showToast(msg);
+        setVoiceModalOpen(true);
+      },
+      onStop: () => {
+        setIsListening(false);
+        setInterimTranscript('');
+      },
+    });
+
+    if (!handle) {
+      setIsListening(false);
       setVoiceModalOpen(true);
       return;
     }
-
-    try {
-      const rec = new SpeechRec();
-      rec.lang = studioState?.config.voiceLang || 'fa-IR';
-      rec.continuous = false;
-      rec.interimResults = true;
-
-      let finalCaptured = '';
-      rec.onresult = (event) => {
-        let interim = '';
-        for (let i = 0; i < event.results.length; i++) {
-          const item = event.results[i];
-          const chunk = item[0]?.transcript || '';
-          if (item.isFinal) {
-            finalCaptured += chunk + ' ';
-          } else {
-            interim += chunk;
-          }
-        }
-        setInterimTranscript((finalCaptured + interim).trim());
-      };
-
-      rec.onerror = () => setIsListening(false);
-      rec.onend = () => {
-        setIsListening(false);
-        const spoken = finalCaptured.trim();
-        setInterimTranscript('');
-        if (spoken) {
-          handleSendMessage(spoken, true);
-        }
-      };
-
-      recognitionRef.current = rec;
-      setInterimTranscript('');
-      setIsListening(true);
-      rec.start();
-    } catch {
-      setIsListening(false);
-    }
+    voiceHandleRef.current = handle;
   }, [
     isListening,
     stopAllSpeech,
     studioState?.config.voiceLang,
+    studioState?.config.cloudWorkerUrl,
     handleSendMessage,
     showToast,
   ]);
+
+  const handleTestSpeakingOutLoud = useCallback(() => {
+    if (isSpeaking) {
+      stopAllSpeech();
+      showToast('پخش صدای سخنگو متوقف شد.');
+      return;
+    }
+    showToast('🔊 در حال پخش تست صدای سخنگوی فارسی...');
+    speakText(
+      `سلام ${
+        studioState?.config.ownerName || 'آقا رضا'
+      }! سیستم سخنگو و مکالمه صوتی دوطرفه ذهن برتر کاملاً فعال است و هم‌اکنون با صدای فارسی با شما صحبت می‌کنم.`,
+      'voice-test-sample',
+      false
+    );
+  }, [isSpeaking, stopAllSpeech, showToast, speakText, studioState?.config.ownerName]);
+
+  const handleQuickToggleAutoSpeak = useCallback(async () => {
+    if (!studioState) return;
+    const nextAuto = !studioState.config.autoSpeakResponses;
+    try {
+      const res = await apiRequest<{
+        studioState: AiStudioState;
+        agentState: AgentSystemState;
+      }>('/api/ai/config', {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...studioState.config,
+          autoSpeakResponses: nextAuto,
+        }),
+      });
+      setStudioState(res.studioState);
+      setAgentState(res.agentState);
+      showToast(
+        nextAuto
+          ? '🔊 خوانش خودکار پاسخ‌ها روشن شد؛ از این پس دستیار همه پاسخ‌ها را با صدای بلند می‌خواند.'
+          : '🔇 خوانش خودکار پاسخ‌ها خاموش شد.'
+      );
+    } catch {
+      // ignore
+    }
+  }, [studioState, showToast]);
 
   useEffect(() => {
     startListeningOnceRef.current = () => {
@@ -755,7 +708,7 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
   const handleToggleEmergencyStop = async () => {
     if (!agentState) return;
     stopAllSpeech();
-    recognitionRef.current?.stop();
+    voiceHandleRef.current?.stop();
     setIsListening(false);
 
     if (agentState.emergencyStop.active) {
@@ -976,6 +929,42 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
             >
               <Radio className="w-4 h-4 animate-pulse" />
               <span>مکالمه صوتی (Hands-Free)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleTestSpeakingOutLoud}
+              disabled={emergencyActive}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                isSpeaking
+                  ? 'bg-emerald-600 text-white border-emerald-500 animate-pulse'
+                  : subBg
+              }`}
+              title="امتحان فوری قابلیت صحبت کردن فارسی دستیار با صدای بلند"
+            >
+              {isSpeaking ? (
+                <VolumeX className="w-3.5 h-3.5 text-white" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+              )}
+              <span>{isSpeaking ? 'توقف صحبت' : 'تست صحبت کردن'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleQuickToggleAutoSpeak}
+              disabled={emergencyActive}
+              className={`px-3 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer ${
+                studioState.config.autoSpeakResponses
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                  : subBg
+              }`}
+              title="خواندن خودکار تمام پاسخ‌های دستیار با صدای بلند"
+            >
+              <Volume2 className="w-3.5 h-3.5" />
+              <span>
+                خوانش خودکار: {studioState.config.autoSpeakResponses ? 'روشن' : 'خاموش'}
+              </span>
             </button>
 
             <button
@@ -2132,16 +2121,16 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
       {/* Hands-Free Live Voice Modal */}
       {voiceModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="max-w-md w-full rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center space-y-5 shadow-2xl">
+          <div className="max-w-md w-full rounded-3xl border border-slate-800 bg-slate-900 p-6 text-center space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-cyan-400">
-                🎙️ مکالمه صوتی بدون دخالت دست (Hands-Free)
+                🎙️ مکالمه صوتی دوطرفه و بدون دخالت دست (Hands-Free)
               </span>
               <button
                 type="button"
                 onClick={() => {
                   stopAllSpeech();
-                  recognitionRef.current?.stop();
+                  voiceHandleRef.current?.stop();
                   setIsListening(false);
                   setVoiceModalOpen(false);
                 }}
@@ -2151,19 +2140,57 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
               </button>
             </div>
 
-            <label className="inline-flex items-center gap-2 text-xs text-emerald-300 cursor-pointer bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/30">
-              <input
-                type="checkbox"
-                checked={handsFreeActive}
-                onChange={(e) => setHandsFreeActive(e.target.checked)}
-              />
-              <span>ادامه خودکار گوش‌دادن پس از اتمام پاسخ صوتی (بدون لمس صفحه)</span>
-            </label>
+            {voiceDiag && (
+              <div className="rounded-2xl border border-slate-800 bg-slate-950/80 p-3 text-right text-[11px] space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">موتور سخنگوی فارسی (TTS):</span>
+                  <span className="font-bold text-emerald-400">
+                    {voiceDiag.activeTtsEngineLabel}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-400">دریافت صدای میکروفون (STT):</span>
+                  <span className="font-bold text-cyan-300">
+                    {voiceDiag.activeSttEngineLabel}
+                  </span>
+                </div>
+                {lastTtsEngine !== 'none' && (
+                  <div className="text-[10px] text-indigo-300">
+                    آخرین موتور پخش موفق:{' '}
+                    {lastTtsEngine === 'cloud_worker_tts' ||
+                    lastTtsEngine === 'direct_neural_mp3'
+                      ? 'صدای عصبی طبیعی فارسی'
+                      : lastTtsEngine === 'android_native_tts'
+                      ? 'موتور بومی اندروید (TextToSpeech)'
+                      : 'سنتز گفتار مرورگر'}
+                  </div>
+                )}
+              </div>
+            )}
 
-            <div className="py-3 flex flex-col items-center justify-center">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <label className="inline-flex items-center gap-2 text-xs text-emerald-300 cursor-pointer bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/30">
+                <input
+                  type="checkbox"
+                  checked={handsFreeActive}
+                  onChange={(e) => setHandsFreeActive(e.target.checked)}
+                />
+                <span>ادامه خودکار گوش‌دادن پس از پایان پاسخ</span>
+              </label>
+
               <button
                 type="button"
-                onClick={toggleVoiceListening}
+                onClick={handleTestSpeakingOutLoud}
+                className="px-3 py-1.5 rounded-xl bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-500/40 text-indigo-200 text-xs font-bold cursor-pointer"
+              >
+                {isSpeaking ? '⏹ توقف تست صدا' : '🔊 تست صدای سخنگو'}
+              </button>
+            </div>
+
+            <div className="py-2 flex flex-col items-center justify-center">
+              <button
+                type="button"
+                onClick={isSpeaking ? stopAllSpeech : toggleVoiceListening}
                 className={`w-32 h-32 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-2xl ${
                   isListening
                     ? 'bg-gradient-to-br from-rose-500 to-orange-500 scale-110 animate-pulse'
@@ -2183,12 +2210,12 @@ export const RezaAiStudioView: React.FC<RezaAiStudioViewProps> = ({
 
               <div className="mt-4 text-sm font-black text-white">
                 {isListening
-                  ? 'در حال شنیدن صدای شما...'
+                  ? interimTranscript || 'در حال شنیدن صدای شما...'
                   : sending
                   ? 'در حال پردازش ابری...'
                   : isSpeaking
-                  ? 'در حال خواندن پاسخ صوتی...'
-                  : 'برای شروع مکالمه ضربه بزنید'}
+                  ? '🔊 دستیار در حال صحبت کردن است... (برای توقف لمس کنید)'
+                  : 'برای شروع مکالمه روی میکروفون ضربه بزنید'}
               </div>
             </div>
 

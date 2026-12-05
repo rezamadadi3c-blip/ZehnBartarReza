@@ -295,12 +295,16 @@ def build_android_manifest_axml() -> bytes:
         "manifest",
         "package",
         "ir.zehnbartar.app",
-        "5.0.0",
+        "5.1.0",
         "uses-sdk",
         "uses-permission",
         "android.permission.INTERNET",
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
+        "queries",
+        "intent",
+        "android.intent.action.TTS_SERVICE",
+        "android.speech.action.RECOGNIZE_SPEECH",
         "application",
         "ذهن برتر",
         "activity",
@@ -404,8 +408,8 @@ def build_android_manifest_axml() -> bytes:
                 "manifest",
                 2,
                 [
-                    attr_int(NS_URI, "versionCode", 5),
-                    attr_str(NS_URI, "versionName", "5.0.0"),
+                    attr_int(NS_URI, "versionCode", 6),
+                    attr_str(NS_URI, "versionName", "5.1.0"),
                     attr_str(NONE, "package", "ir.zehnbartar.app"),
                 ],
             ),
@@ -436,6 +440,24 @@ def build_android_manifest_axml() -> bytes:
                 [attr_str(NS_URI, "name", "android.permission.MODIFY_AUDIO_SETTINGS")],
             ),
             make_end_elem("uses-permission", 6),
+            start_elem("queries", 7, []),
+            start_elem("intent", 7, []),
+            start_elem(
+                "action",
+                7,
+                [attr_str(NS_URI, "name", "android.intent.action.TTS_SERVICE")],
+            ),
+            make_end_elem("action", 7),
+            make_end_elem("intent", 7),
+            start_elem("intent", 7, []),
+            start_elem(
+                "action",
+                7,
+                [attr_str(NS_URI, "name", "android.speech.action.RECOGNIZE_SPEECH")],
+            ),
+            make_end_elem("action", 7),
+            make_end_elem("intent", 7),
+            make_end_elem("queries", 7),
             start_elem(
                 "application",
                 7,
@@ -503,12 +525,24 @@ def build_classes_dex() -> bytes:
     strings = sorted(
         [
             "<init>",
+            "CANCELLED",
             "I",
+            "II",
+            "IL",
+            "ILILL",
+            "IR",
             "L",
+            "LI",
+            "LL",
+            "LLL",
             "Landroid/app/Activity;",
             "Landroid/content/Context;",
+            "Landroid/content/Intent;",
             "Landroid/os/Bundle;",
+            "Landroid/speech/tts/TextToSpeech$OnInitListener;",
+            "Landroid/speech/tts/TextToSpeech;",
             "Landroid/view/View;",
+            "Landroid/webkit/JsPromptResult;",
             "Landroid/webkit/PermissionRequest;",
             "Landroid/webkit/WebChromeClient;",
             "Landroid/webkit/WebSettings;",
@@ -516,26 +550,69 @@ def build_classes_dex() -> bytes:
             "Landroid/webkit/WebViewClient;",
             "Lir/zehnbartar/app/MainActivity;",
             "Lir/zehnbartar/app/ZehnChromeClient;",
+            "Ljava/lang/CharSequence;",
+            "Ljava/lang/Object;",
             "Ljava/lang/String;",
-            "[Ljava/lang/String;",
+            "Ljava/lang/Throwable;",
+            "Ljava/util/ArrayList;",
+            "Ljava/util/Locale;",
+            "NATIVE_TTS_READY",
+            "NATIVE_V5_1",
+            "NO_TTS",
+            "OK",
+            "PENDING",
+            "RESULT:",
+            "STARTED",
+            "UNAVAILABLE",
             "V",
             "VI",
+            "VIIL",
             "VL",
             "VLI",
+            "VLL",
             "VZ",
             "Z",
             "ZI",
+            "ZL",
+            "ZLLLLL",
+            "[Ljava/lang/String;",
+            "__ZEHN_",
+            "__ZEHN_BRIDGE_PING__",
+            "__ZEHN_STT_POLL__",
+            "__ZEHN_STT_START__",
+            "__ZEHN_TTS_SPEAK__",
+            "__ZEHN_TTS_STOP__",
+            "activity",
             "android.permission.RECORD_AUDIO",
+            "android.speech.action.RECOGNIZE_SPEECH",
+            "android.speech.extra.LANGUAGE",
+            "android.speech.extra.LANGUAGE_MODEL",
+            "android.speech.extra.RESULTS",
+            "ar",
             "canGoBack",
+            "concat",
+            "confirm",
+            "equals",
+            "fa",
             "file:///android_asset/www/index.html",
+            "free_form",
+            "get",
             "getResources",
             "getSettings",
+            "getStringArrayListExtra",
             "goBack",
             "grant",
+            "handleBridge",
+            "lastVoiceResult",
             "loadUrl",
+            "onActivityResult",
             "onBackPressed",
             "onCreate",
+            "onDestroy",
+            "onInit",
+            "onJsPrompt",
             "onPermissionRequest",
+            "putExtra",
             "requestPermissions",
             "requestWindowFeature",
             "setAllowContentAccess",
@@ -547,10 +624,20 @@ def build_classes_dex() -> bytes:
             "setDatabaseEnabled",
             "setDomStorageEnabled",
             "setJavaScriptEnabled",
+            "setLanguage",
             "setMediaPlaybackRequiresUserGesture",
             "setWebChromeClient",
             "setWebViewClient",
+            "shutdown",
+            "size",
+            "speak",
+            "startActivityForResult",
+            "startsWith",
+            "stop",
+            "tts",
+            "ttsReady",
             "webView",
+            "zehn_utt",
         ]
     )
     s_idx = {s: i for i, s in enumerate(strings)}
@@ -560,8 +647,12 @@ def build_classes_dex() -> bytes:
             "I",
             "Landroid/app/Activity;",
             "Landroid/content/Context;",
+            "Landroid/content/Intent;",
             "Landroid/os/Bundle;",
+            "Landroid/speech/tts/TextToSpeech$OnInitListener;",
+            "Landroid/speech/tts/TextToSpeech;",
             "Landroid/view/View;",
+            "Landroid/webkit/JsPromptResult;",
             "Landroid/webkit/PermissionRequest;",
             "Landroid/webkit/WebChromeClient;",
             "Landroid/webkit/WebSettings;",
@@ -569,10 +660,15 @@ def build_classes_dex() -> bytes:
             "Landroid/webkit/WebViewClient;",
             "Lir/zehnbartar/app/MainActivity;",
             "Lir/zehnbartar/app/ZehnChromeClient;",
+            "Ljava/lang/CharSequence;",
+            "Ljava/lang/Object;",
             "Ljava/lang/String;",
-            "[Ljava/lang/String;",
+            "Ljava/lang/Throwable;",
+            "Ljava/util/ArrayList;",
+            "Ljava/util/Locale;",
             "V",
             "Z",
+            "[Ljava/lang/String;",
         ],
         key=lambda d: s_idx[d],
     )
@@ -581,21 +677,47 @@ def build_classes_dex() -> bytes:
     # Protos: (shorty, return_type, [param_types])
     raw_protos = [
         ("V", "V", []),
+        ("VI", "V", ["I"]),
+        ("VZ", "V", ["Z"]),
         ("VL", "V", ["Landroid/content/Context;"]),
+        ("VLL", "V", ["Landroid/content/Context;", "Landroid/speech/tts/TextToSpeech$OnInitListener;"]),
         ("VL", "V", ["Landroid/os/Bundle;"]),
         ("VL", "V", ["Landroid/view/View;"]),
         ("VL", "V", ["Landroid/webkit/PermissionRequest;"]),
         ("VL", "V", ["Landroid/webkit/WebChromeClient;"]),
         ("VL", "V", ["Landroid/webkit/WebViewClient;"]),
+        ("VL", "V", ["Lir/zehnbartar/app/MainActivity;"]),
         ("VL", "V", ["Ljava/lang/String;"]),
+        ("VLL", "V", ["Ljava/lang/String;", "Ljava/lang/String;"]),
         ("VL", "V", ["[Ljava/lang/String;"]),
         ("VLI", "V", ["[Ljava/lang/String;", "I"]),
-        ("VI", "V", ["I"]),
-        ("VZ", "V", ["Z"]),
+        ("VLI", "V", ["Landroid/content/Intent;", "I"]),
+        ("VIIL", "V", ["I", "I", "Landroid/content/Intent;"]),
+        ("I", "I", []),
+        ("IL", "I", ["Ljava/util/Locale;"]),
+        ("ILILL", "I", ["Ljava/lang/CharSequence;", "I", "Landroid/os/Bundle;", "Ljava/lang/String;"]),
         ("L", "Landroid/webkit/WebSettings;", []),
         ("L", "[Ljava/lang/String;", []),
+        ("LI", "Ljava/lang/Object;", ["I"]),
+        ("LL", "Ljava/util/ArrayList;", ["Ljava/lang/String;"]),
+        ("LL", "Ljava/lang/String;", ["Ljava/lang/String;"]),
+        ("LLL", "Ljava/lang/String;", ["Ljava/lang/String;", "Ljava/lang/String;"]),
+        ("LLL", "Landroid/content/Intent;", ["Ljava/lang/String;", "Ljava/lang/String;"]),
         ("Z", "Z", []),
         ("ZI", "Z", ["I"]),
+        ("ZL", "Z", ["Ljava/lang/Object;"]),
+        ("ZL", "Z", ["Ljava/lang/String;"]),
+        (
+            "ZLLLLL",
+            "Z",
+            [
+                "Landroid/webkit/WebView;",
+                "Ljava/lang/String;",
+                "Ljava/lang/String;",
+                "Ljava/lang/String;",
+                "Landroid/webkit/JsPromptResult;",
+            ],
+        ),
     ]
 
     def proto_sort_key(p):
@@ -605,17 +727,39 @@ def build_classes_dex() -> bytes:
     protos = sorted(raw_protos, key=proto_sort_key)
     p_idx = {(ret, tuple(params)): i for i, (_, ret, params) in enumerate(protos)}
 
-    # Single instance field: MainActivity.webView: WebView
-    fields = [("Lir/zehnbartar/app/MainActivity;", "Landroid/webkit/WebView;", "webView")]
+    raw_fields = [
+        ("Lir/zehnbartar/app/MainActivity;", "Ljava/lang/String;", "lastVoiceResult"),
+        ("Lir/zehnbartar/app/MainActivity;", "Landroid/speech/tts/TextToSpeech;", "tts"),
+        ("Lir/zehnbartar/app/MainActivity;", "Z", "ttsReady"),
+        ("Lir/zehnbartar/app/MainActivity;", "Landroid/webkit/WebView;", "webView"),
+        ("Lir/zehnbartar/app/ZehnChromeClient;", "Lir/zehnbartar/app/MainActivity;", "activity"),
+    ]
+    fields = sorted(raw_fields, key=lambda f: (t_idx[f[0]], s_idx[f[2]], t_idx[f[1]]))
+    f_idx = {(f[0], f[2], f[1]): i for i, f in enumerate(fields)}
 
     raw_methods = [
-        # Activity methods
+        # Activity
         ("Landroid/app/Activity;", ("V", ()), "<init>"),
+        ("Landroid/app/Activity;", ("V", ("I", "I", "Landroid/content/Intent;")), "onActivityResult"),
+        ("Landroid/app/Activity;", ("V", ()), "onBackPressed"),
         ("Landroid/app/Activity;", ("V", ("Landroid/os/Bundle;",)), "onCreate"),
+        ("Landroid/app/Activity;", ("V", ()), "onDestroy"),
         ("Landroid/app/Activity;", ("V", ("[Ljava/lang/String;", "I")), "requestPermissions"),
         ("Landroid/app/Activity;", ("Z", ("I",)), "requestWindowFeature"),
         ("Landroid/app/Activity;", ("V", ("Landroid/view/View;",)), "setContentView"),
-        ("Landroid/app/Activity;", ("V", ()), "onBackPressed"),
+        ("Landroid/app/Activity;", ("V", ("Landroid/content/Intent;", "I")), "startActivityForResult"),
+        # Intent
+        ("Landroid/content/Intent;", ("V", ("Ljava/lang/String;",)), "<init>"),
+        ("Landroid/content/Intent;", ("Ljava/util/ArrayList;", ("Ljava/lang/String;",)), "getStringArrayListExtra"),
+        ("Landroid/content/Intent;", ("Landroid/content/Intent;", ("Ljava/lang/String;", "Ljava/lang/String;")), "putExtra"),
+        # TextToSpeech
+        ("Landroid/speech/tts/TextToSpeech;", ("V", ("Landroid/content/Context;", "Landroid/speech/tts/TextToSpeech$OnInitListener;")), "<init>"),
+        ("Landroid/speech/tts/TextToSpeech;", ("I", ("Ljava/util/Locale;",)), "setLanguage"),
+        ("Landroid/speech/tts/TextToSpeech;", ("V", ()), "shutdown"),
+        ("Landroid/speech/tts/TextToSpeech;", ("I", ("Ljava/lang/CharSequence;", "I", "Landroid/os/Bundle;", "Ljava/lang/String;")), "speak"),
+        ("Landroid/speech/tts/TextToSpeech;", ("I", ()), "stop"),
+        # JsPromptResult
+        ("Landroid/webkit/JsPromptResult;", ("V", ("Ljava/lang/String;",)), "confirm"),
         # PermissionRequest
         ("Landroid/webkit/PermissionRequest;", ("[Ljava/lang/String;", ()), "getResources"),
         ("Landroid/webkit/PermissionRequest;", ("V", ("[Ljava/lang/String;",)), "grant"),
@@ -641,12 +785,38 @@ def build_classes_dex() -> bytes:
         ("Landroid/webkit/WebView;", ("V", ("Landroid/webkit/WebViewClient;",)), "setWebViewClient"),
         # WebViewClient
         ("Landroid/webkit/WebViewClient;", ("V", ()), "<init>"),
-        # MainActivity methods
+        # String / ArrayList / Locale
+        ("Ljava/lang/String;", ("Ljava/lang/String;", ("Ljava/lang/String;",)), "concat"),
+        ("Ljava/lang/String;", ("Z", ("Ljava/lang/Object;",)), "equals"),
+        ("Ljava/lang/String;", ("Z", ("Ljava/lang/String;",)), "startsWith"),
+        ("Ljava/util/ArrayList;", ("Ljava/lang/Object;", ("I",)), "get"),
+        ("Ljava/util/ArrayList;", ("I", ()), "size"),
+        ("Ljava/util/Locale;", ("V", ("Ljava/lang/String;",)), "<init>"),
+        ("Ljava/util/Locale;", ("V", ("Ljava/lang/String;", "Ljava/lang/String;")), "<init>"),
+        # MainActivity
         ("Lir/zehnbartar/app/MainActivity;", ("V", ()), "<init>"),
+        ("Lir/zehnbartar/app/MainActivity;", ("Ljava/lang/String;", ("Ljava/lang/String;", "Ljava/lang/String;")), "handleBridge"),
+        ("Lir/zehnbartar/app/MainActivity;", ("V", ("I", "I", "Landroid/content/Intent;")), "onActivityResult"),
         ("Lir/zehnbartar/app/MainActivity;", ("V", ()), "onBackPressed"),
         ("Lir/zehnbartar/app/MainActivity;", ("V", ("Landroid/os/Bundle;",)), "onCreate"),
-        # ZehnChromeClient methods
-        ("Lir/zehnbartar/app/ZehnChromeClient;", ("V", ()), "<init>"),
+        ("Lir/zehnbartar/app/MainActivity;", ("V", ()), "onDestroy"),
+        ("Lir/zehnbartar/app/MainActivity;", ("V", ("I",)), "onInit"),
+        # ZehnChromeClient
+        ("Lir/zehnbartar/app/ZehnChromeClient;", ("V", ("Lir/zehnbartar/app/MainActivity;",)), "<init>"),
+        (
+            "Lir/zehnbartar/app/ZehnChromeClient;",
+            (
+                "Z",
+                (
+                    "Landroid/webkit/WebView;",
+                    "Ljava/lang/String;",
+                    "Ljava/lang/String;",
+                    "Ljava/lang/String;",
+                    "Landroid/webkit/JsPromptResult;",
+                ),
+            ),
+            "onJsPrompt",
+        ),
         ("Lir/zehnbartar/app/ZehnChromeClient;", ("V", ("Landroid/webkit/PermissionRequest;",)), "onPermissionRequest"),
     ]
 
@@ -656,39 +826,102 @@ def build_classes_dex() -> bytes:
     )
     m_idx = {(m[0], m[2], m[1]): i for i, m in enumerate(methods)}
 
-    def u16_units(*vals: int) -> bytes:
-        return b"".join(struct.pack("<H", v & 0xFFFF) for v in vals)
+    # 2-pass Dalvik symbolic label assembler (handles 16-bit branch offsets + try/catch)
+    def assemble_code(registers: int, ins: int, outs: int, items: list, try_spec=None) -> bytes:
+        labels = {}
+        pos = 0
+        for it in items:
+            if isinstance(it, str) and it.startswith(":"):
+                labels[it[1:]] = pos
+            elif isinstance(it, tuple) and it[0] == "BRANCH":
+                pos += 2
+            else:
+                pos += 1
 
-    # Method 1: MainActivity.<init>()V
+        words = []
+        pos = 0
+        for it in items:
+            if isinstance(it, str) and it.startswith(":"):
+                continue
+            elif isinstance(it, tuple) and it[0] == "BRANCH":
+                _, op_word, target = it
+                rel = labels[target] - pos
+                words.append(op_word & 0xFFFF)
+                words.append(rel & 0xFFFF)
+                pos += 2
+            else:
+                words.append(int(it) & 0xFFFF)
+                pos += 1
+
+        insns_bytes = b"".join(struct.pack("<H", w) for w in words)
+        if try_spec is None:
+            return struct.pack("<HHHHII", registers, ins, outs, 0, 0, len(words)) + insns_bytes
+
+        start_lbl, end_lbl, catch_lbl, exc_type_desc = try_spec
+        start_u = labels[start_lbl]
+        count_u = labels[end_lbl] - start_u
+        catch_u = labels[catch_lbl]
+
+        pad = b"\x00\x00" if (len(words) % 2 == 1) else b""
+        # encoded_catch_handler_list: size=1 (1 byte), then 1 handler with sleb128(1)=0x01, type_idx, addr
+        handlers = bytearray()
+        handlers.extend(uleb128(1))  # 1 handler in list
+        handler_off = len(handlers)
+        handlers.append(0x01)        # sleb128(+1): 1 typed catch, no catch-all
+        handlers.extend(uleb128(t_idx[exc_type_desc]))
+        handlers.extend(uleb128(catch_u))
+
+        try_item = struct.pack("<IHH", start_u, count_u, handler_off)
+        return (
+            struct.pack("<HHHHII", registers, ins, outs, 1, 0, len(words))
+            + insns_bytes
+            + pad
+            + try_item
+            + bytes(handlers)
+        )
+
+    def invoke35c(op_lo: int, method_id: int, regs: list) -> list:
+        cnt = len(regs)
+        r = regs + [0] * (5 - cnt)
+        w0 = ((r[4] & 0xF) << 12) | ((cnt & 0xF) << 8) | (op_lo & 0xFF)
+        w2 = ((r[3] & 0xF) << 12) | ((r[2] & 0xF) << 8) | ((r[1] & 0xF) << 4) | (r[0] & 0xF)
+        return [w0, method_id, w2]
+
+    f_last_voice = f_idx[("Lir/zehnbartar/app/MainActivity;", "lastVoiceResult", "Ljava/lang/String;")]
+    f_tts = f_idx[("Lir/zehnbartar/app/MainActivity;", "tts", "Landroid/speech/tts/TextToSpeech;")]
+    f_tts_ready = f_idx[("Lir/zehnbartar/app/MainActivity;", "ttsReady", "Z")]
+    f_webview = f_idx[("Lir/zehnbartar/app/MainActivity;", "webView", "Landroid/webkit/WebView;")]
+    f_zcc_act = f_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "activity", "Lir/zehnbartar/app/MainActivity;")]
+
+    # 1. MainActivity.<init>()V
     m_act_init = m_idx[("Landroid/app/Activity;", "<init>", ("V", ()))]
-    insns_init = u16_units(
-        0x1070, m_act_init, 0x0000,
+    code_init = assemble_code(1, 1, 1, [
+        *invoke35c(0x70, m_act_init, [0]),
         0x000E,
-    )
-    code_init = struct.pack("<HHHHII", 1, 1, 1, 0, 0, len(insns_init) // 2) + insns_init
+    ])
 
-    # Method 2: MainActivity.onBackPressed()V
+    # 2. MainActivity.onBackPressed()V (v2=this)
     m_can_go_back = m_idx[("Landroid/webkit/WebView;", "canGoBack", ("Z", ()))]
     m_go_back = m_idx[("Landroid/webkit/WebView;", "goBack", ("V", ()))]
     m_super_back = m_idx[("Landroid/app/Activity;", "onBackPressed", ("V", ()))]
-    insns_back = u16_units(
-        0x2054, 0,
-        0x0038, 12,
-        0x106E, m_can_go_back, 0x0000,
+    code_back = assemble_code(3, 1, 1, [
+        0x2054, f_webview,
+        ("BRANCH", 0x0038, "super_back"),
+        *invoke35c(0x6E, m_can_go_back, [0]),
         0x010A,
-        0x0138, 6,
-        0x106E, m_go_back, 0x0000,
+        ("BRANCH", 0x0138, "super_back"),
+        *invoke35c(0x6E, m_go_back, [0]),
         0x000E,
-        0x106F, m_super_back, 0x0002,
+        ":super_back",
+        *invoke35c(0x6F, m_super_back, [2]),
         0x000E,
-    )
-    code_back = struct.pack("<HHHHII", 3, 1, 1, 0, 0, len(insns_back) // 2) + insns_back
+    ])
 
-    # Method 3: MainActivity.onCreate(Bundle)V
-    # registers=6 (v0, v1, v2, v3, v4=this, v5=bundle), ins=2, outs=3
+    # 3. MainActivity.onCreate(Bundle)V (registers=6: v0..v3, v4=this, v5=bundle)
     m_super_create = m_idx[("Landroid/app/Activity;", "onCreate", ("V", ("Landroid/os/Bundle;",)))]
     m_req_win = m_idx[("Landroid/app/Activity;", "requestWindowFeature", ("Z", ("I",)))]
     m_req_perms = m_idx[("Landroid/app/Activity;", "requestPermissions", ("V", ("[Ljava/lang/String;", "I")))]
+    m_tts_ctor = m_idx[("Landroid/speech/tts/TextToSpeech;", "<init>", ("V", ("Landroid/content/Context;", "Landroid/speech/tts/TextToSpeech$OnInitListener;")))]
     m_set_content = m_idx[("Landroid/app/Activity;", "setContentView", ("V", ("Landroid/view/View;",)))]
     m_wv_init = m_idx[("Landroid/webkit/WebView;", "<init>", ("V", ("Landroid/content/Context;",)))]
     m_get_settings = m_idx[("Landroid/webkit/WebView;", "getSettings", ("Landroid/webkit/WebSettings;", ()))]
@@ -702,74 +935,277 @@ def build_classes_dex() -> bytes:
     m_media = m_idx[("Landroid/webkit/WebSettings;", "setMediaPlaybackRequiresUserGesture", ("V", ("Z",)))]
     m_bg = m_idx[("Landroid/webkit/WebView;", "setBackgroundColor", ("V", ("I",)))]
     m_wvc_init = m_idx[("Landroid/webkit/WebViewClient;", "<init>", ("V", ()))]
-    m_zcc_init = m_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "<init>", ("V", ()))]
+    m_zcc_init = m_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "<init>", ("V", ("Lir/zehnbartar/app/MainActivity;",)))]
     m_set_wvc = m_idx[("Landroid/webkit/WebView;", "setWebViewClient", ("V", ("Landroid/webkit/WebViewClient;",)))]
     m_set_wcc = m_idx[("Landroid/webkit/WebView;", "setWebChromeClient", ("V", ("Landroid/webkit/WebChromeClient;",)))]
     m_load_url = m_idx[("Landroid/webkit/WebView;", "loadUrl", ("V", ("Ljava/lang/String;",)))]
 
-    insns_create = u16_units(
-        0x206F, m_super_create, 0x0054,                  # invoke-super {v4, v5}, Activity.onCreate
-        0x1012,                                          # const/4 v0, #1
-        0x206E, m_req_win, 0x0004,                       # invoke-virtual {v4, v0}, requestWindowFeature(1)
-        0x1012,                                          # const/4 v0, #1
-        0x0323, t_idx["[Ljava/lang/String;"],            # new-array v3, v0, String[]
-        0x0012,                                          # const/4 v0, #0
-        0x021A, s_idx["android.permission.RECORD_AUDIO"],  # const-string v2, "android.permission.RECORD_AUDIO"
-        0x024D, 0x0003,                                  # aput-object v2, v3, v0
-        0x1012,                                          # const/4 v0, #1
-        0x306E, m_req_perms, 0x0034,                     # invoke-virtual {v4, v3, v0}, requestPermissions
-        0x0122, t_idx["Landroid/webkit/WebView;"],       # new-instance v1, WebView
-        0x2070, m_wv_init, 0x0041,                       # invoke-direct {v1, v4}, WebView.<init>(Context)
-        0x415B, 0,                                       # iput-object v1, v4, MainActivity.webView
-        0x106E, m_get_settings, 0x0001,                  # invoke-virtual {v1}, WebView.getSettings()
-        0x020C,                                          # move-result-object v2
-        0x1012,                                          # const/4 v0, #1
-        0x206E, m_js, 0x0002,                            # setJavaScriptEnabled(true)
-        0x206E, m_dom, 0x0002,                           # setDomStorageEnabled(true)
-        0x206E, m_db, 0x0002,                            # setDatabaseEnabled(true)
-        0x206E, m_file, 0x0002,                          # setAllowFileAccess(true)
-        0x206E, m_content_acc, 0x0002,                   # setAllowContentAccess(true)
-        0x206E, m_file_urls, 0x0002,                     # setAllowFileAccessFromFileURLs(true)
-        0x206E, m_univ_urls, 0x0002,                     # setAllowUniversalAccessFromFileURLs(true)
-        0x0312,                                          # const/4 v3, #0
-        0x206E, m_media, 0x0032,                         # setMediaPlaybackRequiresUserGesture(false)
-        0x0314, 0x0C16, 0xFF08,                          # const v3, #0xFF080C16
-        0x206E, m_bg, 0x0031,                            # wv.setBackgroundColor(0xFF080C16)
-        0x0322, t_idx["Landroid/webkit/WebViewClient;"], # new-instance v3, WebViewClient
-        0x1070, m_wvc_init, 0x0003,                      # invoke-direct {v3}, WebViewClient.<init>()
-        0x206E, m_set_wvc, 0x0031,                       # wv.setWebViewClient(v3)
-        0x0322, t_idx["Lir/zehnbartar/app/ZehnChromeClient;"],  # new-instance v3, ZehnChromeClient
-        0x1070, m_zcc_init, 0x0003,                      # invoke-direct {v3}, ZehnChromeClient.<init>()
-        0x206E, m_set_wcc, 0x0031,                       # wv.setWebChromeClient(v3)
-        0x206E, m_set_content, 0x0014,                   # this.setContentView(v1)
-        0x031A, s_idx["file:///android_asset/www/index.html"],  # const-string v3, "file:///..."
-        0x206E, m_load_url, 0x0031,                      # wv.loadUrl(v3)
-        0x000E,                                          # return-void
-    )
-    code_create = struct.pack("<HHHHII", 6, 2, 3, 0, 0, len(insns_create) // 2) + insns_create
-
-    # Method 4: ZehnChromeClient.<init>()V
-    m_wcc_super_init = m_idx[("Landroid/webkit/WebChromeClient;", "<init>", ("V", ()))]
-    insns_zcc_init = u16_units(
-        0x1070, m_wcc_super_init, 0x0000,
+    code_create = assemble_code(6, 2, 3, [
+        *invoke35c(0x6F, m_super_create, [4, 5]),
+        0x1012,
+        *invoke35c(0x6E, m_req_win, [4, 0]),
+        # Request RECORD_AUDIO permission at runtime
+        0x1012,
+        0x0323, t_idx["[Ljava/lang/String;"],
+        0x0012,
+        0x021A, s_idx["android.permission.RECORD_AUDIO"],
+        0x024D, 0x0003,
+        0x1012,
+        *invoke35c(0x6E, m_req_perms, [4, 3, 0]),
+        # Initialize native Android TextToSpeech(this, this)
+        0x0322, t_idx["Landroid/speech/tts/TextToSpeech;"],
+        *invoke35c(0x70, m_tts_ctor, [3, 4, 4]),
+        0x435B, f_tts,
+        # Create and configure WebView
+        0x0122, t_idx["Landroid/webkit/WebView;"],
+        *invoke35c(0x70, m_wv_init, [1, 4]),
+        0x415B, f_webview,
+        *invoke35c(0x6E, m_get_settings, [1]),
+        0x020C,
+        0x1012,
+        *invoke35c(0x6E, m_js, [2, 0]),
+        *invoke35c(0x6E, m_dom, [2, 0]),
+        *invoke35c(0x6E, m_db, [2, 0]),
+        *invoke35c(0x6E, m_file, [2, 0]),
+        *invoke35c(0x6E, m_content_acc, [2, 0]),
+        *invoke35c(0x6E, m_file_urls, [2, 0]),
+        *invoke35c(0x6E, m_univ_urls, [2, 0]),
+        0x0312,
+        *invoke35c(0x6E, m_media, [2, 3]),
+        0x0314, 0x0C16, 0xFF08,
+        *invoke35c(0x6E, m_bg, [1, 3]),
+        0x0322, t_idx["Landroid/webkit/WebViewClient;"],
+        *invoke35c(0x70, m_wvc_init, [3]),
+        *invoke35c(0x6E, m_set_wvc, [1, 3]),
+        0x0322, t_idx["Lir/zehnbartar/app/ZehnChromeClient;"],
+        *invoke35c(0x70, m_zcc_init, [3, 4]),
+        *invoke35c(0x6E, m_set_wcc, [1, 3]),
+        *invoke35c(0x6E, m_set_content, [4, 1]),
+        0x031A, s_idx["file:///android_asset/www/index.html"],
+        *invoke35c(0x6E, m_load_url, [1, 3]),
         0x000E,
-    )
-    code_zcc_init = struct.pack("<HHHHII", 1, 1, 1, 0, 0, len(insns_zcc_init) // 2) + insns_zcc_init
+    ])
 
-    # Method 5: ZehnChromeClient.onPermissionRequest(PermissionRequest)V
-    # registers=3 (v0, v1=this, v2=req), ins=2, outs=2
+    # 4. MainActivity.onInit(int status)V (registers=5: v0..v2, v3=this, v4=status)
+    m_loc_2 = m_idx[("Ljava/util/Locale;", "<init>", ("V", ("Ljava/lang/String;", "Ljava/lang/String;")))]
+    m_loc_1 = m_idx[("Ljava/util/Locale;", "<init>", ("V", ("Ljava/lang/String;",)))]
+    m_tts_lang = m_idx[("Landroid/speech/tts/TextToSpeech;", "setLanguage", ("I", ("Ljava/util/Locale;",)))]
+    code_on_init = assemble_code(5, 2, 3, [
+        ("BRANCH", 0x0439, "done"),        # if-nez v4, :done (TextToSpeech.SUCCESS == 0)
+        0x3054, f_tts,                     # iget-object v0, v3, tts
+        ("BRANCH", 0x0038, "done"),        # if-eqz v0, :done
+        0x0122, t_idx["Ljava/util/Locale;"],
+        0x021A, s_idx["fa"],
+        0x041A, s_idx["IR"],
+        *invoke35c(0x70, m_loc_2, [1, 2, 4]),
+        *invoke35c(0x6E, m_tts_lang, [0, 1]),
+        0x020A,                            # move-result v2
+        ("BRANCH", 0x023B, "mark_ready"),  # if-gez v2, :mark_ready
+        0x0122, t_idx["Ljava/util/Locale;"],
+        0x021A, s_idx["ar"],
+        *invoke35c(0x70, m_loc_1, [1, 2]),
+        *invoke35c(0x6E, m_tts_lang, [0, 1]),
+        ":mark_ready",
+        0x1112,                            # const/4 v1, #1
+        0x315C, f_tts_ready,               # iput-boolean v1, v3, ttsReady
+        ":done",
+        0x000E,
+    ])
+
+    # 5. MainActivity.onDestroy()V (registers=2: v0, v1=this)
+    m_tts_shutdown = m_idx[("Landroid/speech/tts/TextToSpeech;", "shutdown", ("V", ()))]
+    m_super_destroy = m_idx[("Landroid/app/Activity;", "onDestroy", ("V", ()))]
+    code_destroy = assemble_code(2, 1, 1, [
+        0x1054, f_tts,
+        ("BRANCH", 0x0038, "call_super"),
+        *invoke35c(0x6E, m_tts_shutdown, [0]),
+        ":call_super",
+        *invoke35c(0x6F, m_super_destroy, [1]),
+        0x000E,
+    ])
+
+    # 6. MainActivity.onActivityResult(int req, int res, Intent data)V
+    # registers=7: v0..v2, v3=this, v4=req, v5=res, v6=data
+    m_super_act_res = m_idx[("Landroid/app/Activity;", "onActivityResult", ("V", ("I", "I", "Landroid/content/Intent;")))]
+    m_get_str_list = m_idx[("Landroid/content/Intent;", "getStringArrayListExtra", ("Ljava/util/ArrayList;", ("Ljava/lang/String;",)))]
+    m_arr_size = m_idx[("Ljava/util/ArrayList;", "size", ("I", ()))]
+    m_arr_get = m_idx[("Ljava/util/ArrayList;", "get", ("Ljava/lang/Object;", ("I",)))]
+    m_str_concat = m_idx[("Ljava/lang/String;", "concat", ("Ljava/lang/String;", ("Ljava/lang/String;",)))]
+    code_act_res = assemble_code(7, 4, 4, [
+        *invoke35c(0x6F, m_super_act_res, [3, 4, 5, 6]),
+        0x0013, 77,                        # const/16 v0, 77
+        ("BRANCH", 0x0433, "done"),        # if-ne v4, v0, :done
+        0x0013, 0xFFFF,                    # const/16 v0, -1 (RESULT_OK)
+        ("BRANCH", 0x0533, "cancelled"),   # if-ne v5, v0, :cancelled
+        ("BRANCH", 0x0638, "cancelled"),   # if-eqz v6, :cancelled
+        0x001A, s_idx["android.speech.extra.RESULTS"],
+        *invoke35c(0x6E, m_get_str_list, [6, 0]),
+        0x000C,                            # move-result-object v0
+        ("BRANCH", 0x0038, "cancelled"),   # if-eqz v0, :cancelled
+        *invoke35c(0x6E, m_arr_size, [0]),
+        0x010A,                            # move-result v1
+        ("BRANCH", 0x013D, "cancelled"),   # if-lez v1, :cancelled
+        0x0112,                            # const/4 v1, #0
+        *invoke35c(0x6E, m_arr_get, [0, 1]),
+        0x000C,                            # move-result-object v0
+        0x001F, t_idx["Ljava/lang/String;"],  # check-cast v0, String
+        ("BRANCH", 0x0038, "cancelled"),
+        0x011A, s_idx["RESULT:"],
+        *invoke35c(0x6E, m_str_concat, [1, 0]),
+        0x000C,
+        0x305B, f_last_voice,              # iput-object v0, v3, lastVoiceResult
+        0x000E,
+        ":cancelled",
+        0x001A, s_idx["CANCELLED"],
+        0x305B, f_last_voice,
+        ":done",
+        0x000E,
+    ])
+
+    # 7. MainActivity.handleBridge(String cmd, String arg)String
+    # registers=8: v0..v4, v5=this, v6=cmd, v7=arg
+    m_str_equals = m_idx[("Ljava/lang/String;", "equals", ("Z", ("Ljava/lang/Object;",)))]
+    m_tts_speak = m_idx[("Landroid/speech/tts/TextToSpeech;", "speak", ("I", ("Ljava/lang/CharSequence;", "I", "Landroid/os/Bundle;", "Ljava/lang/String;")))]
+    m_tts_stop = m_idx[("Landroid/speech/tts/TextToSpeech;", "stop", ("I", ()))]
+    m_intent_ctor = m_idx[("Landroid/content/Intent;", "<init>", ("V", ("Ljava/lang/String;",)))]
+    m_put_extra = m_idx[("Landroid/content/Intent;", "putExtra", ("Landroid/content/Intent;", ("Ljava/lang/String;", "Ljava/lang/String;")))]
+    m_start_for_res = m_idx[("Landroid/app/Activity;", "startActivityForResult", ("V", ("Landroid/content/Intent;", "I")))]
+
+    code_bridge = assemble_code(
+        8,
+        3,
+        5,
+        [
+            # __ZEHN_BRIDGE_PING__
+            0x001A, s_idx["__ZEHN_BRIDGE_PING__"],
+            *invoke35c(0x6E, m_str_equals, [0, 6]),
+            0x000A,
+            ("BRANCH", 0x0038, "check_speak"),
+            0x5055, f_tts_ready,
+            ("BRANCH", 0x0038, "ping_not_ready"),
+            0x001A, s_idx["NATIVE_TTS_READY"],
+            0x0011,
+            ":ping_not_ready",
+            0x001A, s_idx["NATIVE_V5_1"],
+            0x0011,
+            # __ZEHN_TTS_SPEAK__
+            ":check_speak",
+            0x001A, s_idx["__ZEHN_TTS_SPEAK__"],
+            *invoke35c(0x6E, m_str_equals, [0, 6]),
+            0x000A,
+            ("BRANCH", 0x0038, "check_stop"),
+            0x5054, f_tts,
+            ("BRANCH", 0x0038, "no_tts"),
+            0x5155, f_tts_ready,
+            ("BRANCH", 0x0138, "no_tts"),
+            0x0112,  # v1 = 0 (QUEUE_FLUSH)
+            0x0212,  # v2 = null (Bundle)
+            0x031A, s_idx["zehn_utt"],
+            *invoke35c(0x6E, m_tts_speak, [0, 7, 1, 2, 3]),
+            0x010A,
+            ("BRANCH", 0x013A, "no_tts"),  # if-ltz v1, :no_tts
+            0x001A, s_idx["OK"],
+            0x0011,
+            ":no_tts",
+            0x001A, s_idx["NO_TTS"],
+            0x0011,
+            # __ZEHN_TTS_STOP__
+            ":check_stop",
+            0x001A, s_idx["__ZEHN_TTS_STOP__"],
+            *invoke35c(0x6E, m_str_equals, [0, 6]),
+            0x000A,
+            ("BRANCH", 0x0038, "check_stt_start"),
+            0x5054, f_tts,
+            ("BRANCH", 0x0038, "stop_done"),
+            *invoke35c(0x6E, m_tts_stop, [0]),
+            ":stop_done",
+            0x001A, s_idx["OK"],
+            0x0011,
+            # __ZEHN_STT_START__ (protected by try/catch Throwable)
+            ":check_stt_start",
+            0x001A, s_idx["__ZEHN_STT_START__"],
+            *invoke35c(0x6E, m_str_equals, [0, 6]),
+            0x000A,
+            ("BRANCH", 0x0038, "check_stt_poll"),
+            ":try_stt_begin",
+            0x001A, s_idx["PENDING"],
+            0x505B, f_last_voice,
+            0x0022, t_idx["Landroid/content/Intent;"],
+            0x011A, s_idx["android.speech.action.RECOGNIZE_SPEECH"],
+            *invoke35c(0x70, m_intent_ctor, [0, 1]),
+            0x011A, s_idx["android.speech.extra.LANGUAGE_MODEL"],
+            0x021A, s_idx["free_form"],
+            *invoke35c(0x6E, m_put_extra, [0, 1, 2]),
+            0x011A, s_idx["android.speech.extra.LANGUAGE"],
+            *invoke35c(0x6E, m_put_extra, [0, 1, 7]),
+            0x0113, 77,
+            *invoke35c(0x6E, m_start_for_res, [5, 0, 1]),
+            0x001A, s_idx["STARTED"],
+            0x0011,
+            ":try_stt_end",
+            ":catch_stt_err",
+            0x001A, s_idx["UNAVAILABLE"],
+            0x0011,
+            # __ZEHN_STT_POLL__
+            ":check_stt_poll",
+            0x5054, f_last_voice,
+            ("BRANCH", 0x0038, "poll_pending"),
+            0x011A, s_idx["PENDING"],
+            *invoke35c(0x6E, m_str_equals, [1, 0]),
+            0x010A,
+            ("BRANCH", 0x0139, "poll_pending"),  # if-nez v1, :poll_pending
+            0x0112,
+            0x515B, f_last_voice,
+            0x0011,
+            ":poll_pending",
+            0x001A, s_idx["PENDING"],
+            0x0011,
+        ],
+        try_spec=("try_stt_begin", "try_stt_end", "catch_stt_err", "Ljava/lang/Throwable;"),
+    )
+
+    # 8. ZehnChromeClient.<init>(MainActivity)V (registers=2: v0=this, v1=act)
+    m_wcc_super_init = m_idx[("Landroid/webkit/WebChromeClient;", "<init>", ("V", ()))]
+    code_zcc_init = assemble_code(2, 2, 1, [
+        *invoke35c(0x70, m_wcc_super_init, [0]),
+        0x015B, f_zcc_act,  # iput-object v1, v0, ZehnChromeClient.activity
+        0x000E,
+    ])
+
+    # 9. ZehnChromeClient.onPermissionRequest(PermissionRequest)V (registers=3: v0, v1=this, v2=req)
     m_pr_get_res = m_idx[("Landroid/webkit/PermissionRequest;", "getResources", ("[Ljava/lang/String;", ()))]
     m_pr_grant = m_idx[("Landroid/webkit/PermissionRequest;", "grant", ("V", ("[Ljava/lang/String;",)))]
-    insns_zcc_perm = u16_units(
-        0x106E, m_pr_get_res, 0x0002,   # invoke-virtual {v2}, PermissionRequest.getResources()
-        0x000C,                          # move-result-object v0
-        0x206E, m_pr_grant, 0x0002,     # invoke-virtual {v2, v0}, PermissionRequest.grant(String[])
-        0x000E,                          # return-void
-    )
-    code_zcc_perm = struct.pack("<HHHHII", 3, 2, 2, 0, 0, len(insns_zcc_perm) // 2) + insns_zcc_perm
+    code_zcc_perm = assemble_code(3, 2, 2, [
+        *invoke35c(0x6E, m_pr_get_res, [2]),
+        0x000C,
+        *invoke35c(0x6E, m_pr_grant, [2, 0]),
+        0x000E,
+    ])
+
+    # 10. ZehnChromeClient.onJsPrompt(WebView, String, String, String, JsPromptResult)Z
+    # registers=8: v0, v1, v2=this, v3=view, v4=url, v5=message, v6=defaultValue, v7=result
+    m_starts_with = m_idx[("Ljava/lang/String;", "startsWith", ("Z", ("Ljava/lang/String;",)))]
+    m_handle_bridge = m_idx[("Lir/zehnbartar/app/MainActivity;", "handleBridge", ("Ljava/lang/String;", ("Ljava/lang/String;", "Ljava/lang/String;")))]
+    m_js_confirm = m_idx[("Landroid/webkit/JsPromptResult;", "confirm", ("V", ("Ljava/lang/String;",)))]
+    code_zcc_prompt = assemble_code(8, 6, 3, [
+        ("BRANCH", 0x0538, "ret_false"),  # if-eqz v5, :ret_false
+        0x001A, s_idx["__ZEHN_"],
+        *invoke35c(0x6E, m_starts_with, [5, 0]),
+        0x000A,
+        ("BRANCH", 0x0038, "ret_false"),
+        0x2054, f_zcc_act,                # iget-object v0, v2, activity
+        *invoke35c(0x6E, m_handle_bridge, [0, 5, 6]),
+        0x010C,
+        *invoke35c(0x6E, m_js_confirm, [7, 1]),
+        0x1012,                           # const/4 v0, #1
+        0x000F,                           # return v0
+        ":ret_false",
+        0x0012,                           # const/4 v0, #0
+        0x000F,                           # return v0
+    ])
 
     # Assemble DEX layout sequentially with exact 4-byte alignment
-    buf = bytearray(0x70)  # placeholder for header_item (112 bytes)
+    buf = bytearray(0x70)
 
     def align4():
         while len(buf) % 4 != 0:
@@ -794,14 +1230,14 @@ def build_classes_dex() -> bytes:
         buf.extend(struct.pack("<HHI", t_idx[cls_d], p_idx[proto_key], s_idx[mname]))
 
     class_defs_off = len(buf)
-    buf.extend(b"\x00" * 64)  # 2 class_def_items (MainActivity + ZehnChromeClient)
+    buf.extend(b"\x00" * 64)
 
     data_off = len(buf)
 
-    # Type lists for protos that have parameters
+    # Type lists: proto param lists + MainActivity's TextToSpeech$OnInitListener interface list
     align4()
     type_lists_off = len(buf)
-    unique_param_tuples = []
+    type_list_count = 0
     param_list_offsets = {}
     for _, _, params in protos:
         if params:
@@ -809,10 +1245,19 @@ def build_classes_dex() -> bytes:
             if key not in param_list_offsets:
                 align4()
                 param_list_offsets[key] = len(buf)
-                unique_param_tuples.append(key)
+                type_list_count += 1
                 buf.extend(struct.pack("<I", len(params)))
                 for p in params:
                     buf.extend(struct.pack("<H", t_idx[p]))
+
+    iface_key = ("Landroid/speech/tts/TextToSpeech$OnInitListener;",)
+    if iface_key in param_list_offsets:
+        main_interfaces_off = param_list_offsets[iface_key]
+    else:
+        align4()
+        main_interfaces_off = len(buf)
+        type_list_count += 1
+        buf.extend(struct.pack("<IH", 1, t_idx[iface_key[0]]))
 
     # Fill proto_ids
     proto_bytes = bytearray()
@@ -821,23 +1266,26 @@ def build_classes_dex() -> bytes:
         proto_bytes.extend(struct.pack("<III", s_idx[shorty], t_idx[ret], p_off))
     buf[proto_ids_off : proto_ids_off + len(proto_bytes)] = proto_bytes
 
-    # Code items (4-byte aligned)
+    # Code items (10 total, 4-byte aligned)
+    code_blobs = [
+        ("main_init", code_init),
+        ("main_back", code_back),
+        ("main_create", code_create),
+        ("main_on_init", code_on_init),
+        ("main_destroy", code_destroy),
+        ("main_act_res", code_act_res),
+        ("main_bridge", code_bridge),
+        ("zcc_init", code_zcc_init),
+        ("zcc_perm", code_zcc_perm),
+        ("zcc_prompt", code_zcc_prompt),
+    ]
     align4()
     code_items_start = len(buf)
-    off_code_init = len(buf)
-    buf.extend(code_init)
-    align4()
-    off_code_back = len(buf)
-    buf.extend(code_back)
-    align4()
-    off_code_create = len(buf)
-    buf.extend(code_create)
-    align4()
-    off_code_zcc_init = len(buf)
-    buf.extend(code_zcc_init)
-    align4()
-    off_code_zcc_perm = len(buf)
-    buf.extend(code_zcc_perm)
+    code_offs = {}
+    for cname, cbytes in code_blobs:
+        align4()
+        code_offs[cname] = len(buf)
+        buf.extend(cbytes)
 
     # String data items
     string_data_start = len(buf)
@@ -854,33 +1302,40 @@ def build_classes_dex() -> bytes:
 
     # class_data_item 1: MainActivity
     class_data_off = len(buf)
+    main_fields_sorted = sorted(
+        [f_last_voice, f_tts, f_tts_ready, f_webview]
+    )
     m_main_init = m_idx[("Lir/zehnbartar/app/MainActivity;", "<init>", ("V", ()))]
-    m_main_back = m_idx[("Lir/zehnbartar/app/MainActivity;", "onBackPressed", ("V", ()))]
-    m_main_create = m_idx[("Lir/zehnbartar/app/MainActivity;", "onCreate", ("V", ("Landroid/os/Bundle;",)))]
-
-    virtual_methods_sorted = sorted(
+    main_virtuals_sorted = sorted(
         [
-            (m_main_back, 0x0001, off_code_back),
-            (m_main_create, 0x0004, off_code_create),
+            (m_idx[("Lir/zehnbartar/app/MainActivity;", "handleBridge", ("Ljava/lang/String;", ("Ljava/lang/String;", "Ljava/lang/String;")))], 0x0001, code_offs["main_bridge"]),
+            (m_idx[("Lir/zehnbartar/app/MainActivity;", "onActivityResult", ("V", ("I", "I", "Landroid/content/Intent;")))], 0x0004, code_offs["main_act_res"]),
+            (m_idx[("Lir/zehnbartar/app/MainActivity;", "onBackPressed", ("V", ()))], 0x0001, code_offs["main_back"]),
+            (m_idx[("Lir/zehnbartar/app/MainActivity;", "onCreate", ("V", ("Landroid/os/Bundle;",)))], 0x0004, code_offs["main_create"]),
+            (m_idx[("Lir/zehnbartar/app/MainActivity;", "onDestroy", ("V", ()))], 0x0004, code_offs["main_destroy"]),
+            (m_idx[("Lir/zehnbartar/app/MainActivity;", "onInit", ("V", ("I",)))], 0x0001, code_offs["main_on_init"]),
         ],
         key=lambda x: x[0],
     )
 
     class_data = bytearray()
-    class_data.extend(uleb128(0))
-    class_data.extend(uleb128(1))
-    class_data.extend(uleb128(1))
-    class_data.extend(uleb128(2))
+    class_data.extend(uleb128(0))                        # static_fields
+    class_data.extend(uleb128(len(main_fields_sorted)))  # instance_fields (4)
+    class_data.extend(uleb128(1))                        # direct_methods (<init>)
+    class_data.extend(uleb128(len(main_virtuals_sorted)))  # virtual_methods (6)
 
-    class_data.extend(uleb128(0))
-    class_data.extend(uleb128(0x0002))
+    prev_f = 0
+    for fid in main_fields_sorted:
+        class_data.extend(uleb128(fid - prev_f))
+        class_data.extend(uleb128(0x0002))  # ACC_PRIVATE
+        prev_f = fid
 
     class_data.extend(uleb128(m_main_init))
     class_data.extend(uleb128(0x10001))
-    class_data.extend(uleb128(off_code_init))
+    class_data.extend(uleb128(code_offs["main_init"]))
 
     prev_m = 0
-    for mid, acc, coff in virtual_methods_sorted:
+    for mid, acc, coff in main_virtuals_sorted:
         class_data.extend(uleb128(mid - prev_m))
         class_data.extend(uleb128(acc))
         class_data.extend(uleb128(coff))
@@ -890,22 +1345,46 @@ def build_classes_dex() -> bytes:
 
     # class_data_item 2: ZehnChromeClient
     zcc_class_data_off = len(buf)
-    m_zcc_ctor = m_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "<init>", ("V", ()))]
-    m_zcc_perm = m_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "onPermissionRequest", ("V", ("Landroid/webkit/PermissionRequest;",)))]
+    m_zcc_ctor = m_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "<init>", ("V", ("Lir/zehnbartar/app/MainActivity;",)))]
+    zcc_virtuals_sorted = sorted(
+        [
+            (
+                m_idx[(
+                    "Lir/zehnbartar/app/ZehnChromeClient;",
+                    "onJsPrompt",
+                    ("Z", ("Landroid/webkit/WebView;", "Ljava/lang/String;", "Ljava/lang/String;", "Ljava/lang/String;", "Landroid/webkit/JsPromptResult;")),
+                )],
+                0x0001,
+                code_offs["zcc_prompt"],
+            ),
+            (
+                m_idx[("Lir/zehnbartar/app/ZehnChromeClient;", "onPermissionRequest", ("V", ("Landroid/webkit/PermissionRequest;",)))],
+                0x0001,
+                code_offs["zcc_perm"],
+            ),
+        ],
+        key=lambda x: x[0],
+    )
 
     zcc_data = bytearray()
-    zcc_data.extend(uleb128(0))
-    zcc_data.extend(uleb128(0))
-    zcc_data.extend(uleb128(1))
-    zcc_data.extend(uleb128(1))
+    zcc_data.extend(uleb128(0))  # static_fields
+    zcc_data.extend(uleb128(1))  # instance_fields (activity)
+    zcc_data.extend(uleb128(1))  # direct_methods (<init>)
+    zcc_data.extend(uleb128(len(zcc_virtuals_sorted)))
+
+    zcc_data.extend(uleb128(f_zcc_act))
+    zcc_data.extend(uleb128(0x0002))
 
     zcc_data.extend(uleb128(m_zcc_ctor))
     zcc_data.extend(uleb128(0x10001))
-    zcc_data.extend(uleb128(off_code_zcc_init))
+    zcc_data.extend(uleb128(code_offs["zcc_init"]))
 
-    zcc_data.extend(uleb128(m_zcc_perm))
-    zcc_data.extend(uleb128(0x0001))
-    zcc_data.extend(uleb128(off_code_zcc_perm))
+    prev_zm = 0
+    for mid, acc, coff in zcc_virtuals_sorted:
+        zcc_data.extend(uleb128(mid - prev_zm))
+        zcc_data.extend(uleb128(acc))
+        zcc_data.extend(uleb128(coff))
+        prev_zm = mid
 
     buf.extend(zcc_data)
 
@@ -915,7 +1394,7 @@ def build_classes_dex() -> bytes:
         t_idx["Lir/zehnbartar/app/MainActivity;"],
         0x0001,
         t_idx["Landroid/app/Activity;"],
-        0,
+        main_interfaces_off,
         0xFFFFFFFF,
         0,
         class_data_off,
@@ -944,8 +1423,8 @@ def build_classes_dex() -> bytes:
         (0x0004, len(fields), field_ids_off),
         (0x0005, len(methods), method_ids_off),
         (0x0006, 2, class_defs_off),
-        (0x1001, len(unique_param_tuples), type_lists_off),
-        (0x2001, 5, code_items_start),
+        (0x1001, type_list_count, type_lists_off),
+        (0x2001, len(code_blobs), code_items_start),
         (0x2002, len(strings), string_data_start),
         (0x2000, 2, class_data_off),
         (0x1000, 1, map_off),

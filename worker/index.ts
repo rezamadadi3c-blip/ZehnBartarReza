@@ -231,7 +231,11 @@ export default {
     }
 
     // 4. Cloud Audio Speech-to-Text via Whisper Large v3 Turbo
-    if (url.pathname === '/api/cloud/transcribe' && request.method === 'POST') {
+    if (
+      (url.pathname === '/api/cloud/transcribe' ||
+        url.pathname === '/api/transcribe') &&
+      request.method === 'POST'
+    ) {
       try {
         const body = (await request.json()) as { base64Audio?: string };
         if (!env.AI || !body.base64Audio) {
@@ -250,6 +254,56 @@ export default {
           text: tr?.text || '',
           transcript: tr?.text || '',
           modelUsed: '@cf/openai/whisper-large-v3-turbo',
+        });
+      } catch {
+        return jsonResponse({ ok: false }, 503);
+      }
+    }
+
+    // 4B. Cloud Persian Text-to-Speech (Neural Persian MP3 Proxy for Android WebView & Browsers)
+    if (
+      (url.pathname === '/api/cloud/tts' || url.pathname === '/api/tts') &&
+      request.method === 'POST'
+    ) {
+      try {
+        const body = (await request.json()) as { text?: string; lang?: string };
+        const text = String(body.text || '').trim().slice(0, 220);
+        if (!text) {
+          return jsonResponse({ ok: false, error: 'متن گفتار خالی است.' }, 400);
+        }
+        const tl = String(body.lang || 'fa')
+          .toLowerCase()
+          .startsWith('en')
+          ? 'en'
+          : 'fa';
+        const ttsRes = await fetch(
+          `https://translate.google.com/translate_tts?ie=UTF-8&tl=${tl}&client=tw-ob&q=${encodeURIComponent(
+            text
+          )}`,
+          {
+            headers: {
+              'User-Agent':
+                'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+            },
+          }
+        );
+        if (!ttsRes.ok) {
+          return jsonResponse({ ok: false }, 502);
+        }
+        const buf = new Uint8Array(await ttsRes.arrayBuffer());
+        if (buf.byteLength < 200) {
+          return jsonResponse({ ok: false }, 502);
+        }
+        let binary = '';
+        for (let i = 0; i < buf.byteLength; i++) {
+          binary += String.fromCharCode(buf[i]);
+        }
+        return jsonResponse({
+          ok: true,
+          mimeType: 'audio/mpeg',
+          audioBase64: `data:audio/mpeg;base64,${btoa(binary)}`,
+          byteLength: buf.byteLength,
+          engine: 'cloudflare_edge_persian_tts',
         });
       } catch {
         return jsonResponse({ ok: false }, 503);

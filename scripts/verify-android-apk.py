@@ -208,12 +208,12 @@ def main():
 
     assert apk.is_valid_APK(), "Androguard reports invalid APK"
     assert apk.get_package() == "ir.zehnbartar.app"
-    assert str(apk.get_androidversion_code()) == "5"
-    assert apk.get_androidversion_name() == "5.0.0"
+    assert str(apk.get_androidversion_code()) == "6"
+    assert apk.get_androidversion_name() == "5.1.0"
     assert str(apk.get_min_sdk_version()) == "24"
     assert str(apk.get_target_sdk_version()) == "34"
 
-    # Verify Dalvik classes.dex bytecode (MainActivity + ZehnChromeClient)
+    # Verify Dalvik classes.dex bytecode (MainActivity + ZehnChromeClient + Native TTS & STT Bridge)
     dex = DEX(apk.get_dex())
     classes = [c.get_name() for c in dex.get_classes()]
     assert "Lir/zehnbartar/app/MainActivity;" in classes
@@ -222,11 +222,28 @@ def main():
     for required_method in (
         "<init>",
         "onCreate",
+        "onInit",
+        "onDestroy",
+        "onActivityResult",
+        "handleBridge",
         "onBackPressed",
         "onPermissionRequest",
-        "setAllowUniversalAccessFromFileURLs",
+        "onJsPrompt",
     ):
         assert required_method in method_names, f"Missing DEX method {required_method}"
+
+    # Verify voice-critical string references exist in DEX string pool
+    dex_strings = set(dex.get_strings())
+    for required_str in (
+        "speak",
+        "startActivityForResult",
+        "NATIVE_TTS_READY",
+        "__ZEHN_TTS_SPEAK__",
+        "__ZEHN_STT_START__",
+        "android.speech.action.RECOGNIZE_SPEECH",
+        "Landroid/speech/tts/TextToSpeech;",
+    ):
+        assert required_str in dex_strings, f"Missing DEX string ref {required_str}"
 
     aligned = verify_zipalign(raw)
 

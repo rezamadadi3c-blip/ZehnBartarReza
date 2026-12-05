@@ -2720,6 +2720,55 @@ export function createApiRouter(options?: {
     }
   });
 
+  // Cloud / Server Persian Neural TTS Endpoint (/api/ai/tts)
+  router.post('/ai/tts', async (req, res) => {
+    try {
+      const text = String(req.body?.text || '').trim().slice(0, 220);
+      if (!text) {
+        res.status(400).json({ ok: false, error: 'متن گفتار الزامی است.' });
+        return;
+      }
+      const tl = String(req.body?.lang || 'fa')
+        .toLowerCase()
+        .startsWith('en')
+        ? 'en'
+        : 'fa';
+      const ctrl = new AbortController();
+      const t = setTimeout(() => ctrl.abort(), 3500);
+      const upstream = await fetch(
+        `https://translate.google.com/translate_tts?ie=UTF-8&tl=${tl}&client=tw-ob&q=${encodeURIComponent(
+          text
+        )}`,
+        {
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36',
+          },
+          signal: ctrl.signal,
+        }
+      );
+      clearTimeout(t);
+      if (!upstream.ok) {
+        res.status(503).json({ ok: false });
+        return;
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      if (buf.byteLength < 200) {
+        res.status(503).json({ ok: false });
+        return;
+      }
+      res.json({
+        ok: true,
+        mimeType: 'audio/mpeg',
+        audioBase64: `data:audio/mpeg;base64,${buf.toString('base64')}`,
+        byteLength: buf.byteLength,
+        engine: 'server_persian_neural_tts',
+      });
+    } catch {
+      res.status(503).json({ ok: false });
+    }
+  });
+
   router.post(
     '/backup/google-drive',
     requireAuth,
