@@ -19,7 +19,7 @@ const CORS_HEADERS: Record<string, string> = {
 };
 
 const APK_DIRECT_DOWNLOAD_URL =
-  'https://drive.google.com/uc?id=1NS8XNMxV8YkPW6MbrRBGhhT-76Ob4g7g&export=download';
+  'https://drive.google.com/uc?id=1G3DtX0J3AU-dL3dYfLAkqainRbWh_-Mj&export=download';
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
