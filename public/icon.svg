@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="50%" stop-color="#7c3aed"/>
+      <stop offset="100%" stop-color="#06b6d4"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#bg)"/>
+  <path d="M58 32C46.954 32 38 40.954 38 52C38 53.75 38.225 55.448 38.647 57.067C33.596 59.898 30 65.295 30 71.5C30 79.727 35.986 86.554 43.84 87.802C45.925 93.737 51.576 98 58.222 98H60V32H58Z" fill="white" fill-opacity="0.92"/>
+  <path d="M70 32C81.046 32 90 40.954 90 52C90 53.75 89.775 55.448 89.353 57.067C94.404 59.898 98 65.295 98 71.5C98 79.727 92.014 86.554 84.16 87.802C82.075 93.737 76.424 98 69.778 98H68V32H70Z" fill="white" fill-opacity="0.78"/>
+  <circle cx="50" cy="56" r="4" fill="#4f46e5"/>
+  <circle cx="78" cy="56" r="4" fill="#4f46e5"/>
+  <circle cx="46" cy="74" r="4" fill="#06b6d4"/>
+  <circle cx="82" cy="74" r="4" fill="#06b6d4"/>
+  <path d="M50 56L46 74M78 56L82 74M50 56H78" stroke="#4f46e5" stroke-width="2.5" stroke-linecap="round"/>
+</svg>
